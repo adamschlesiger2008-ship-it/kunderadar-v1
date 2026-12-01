@@ -1,0 +1,42 @@
+name: TED daily import
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 4,5 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: ted-daily-import
+  cancel-in-progress: false
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Import TED notices
+        env:
+          TED_IMPORT_KEY: ${{ secrets.TED_IMPORT_KEY }}
+          EVENT_NAME: ${{ github.event_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == schedule ]]; then
+            hour=$(TZ=Europe/Copenhagen date +%H)
+            if [[ "$hour" != 06 ]]; then
+              echo "Outside Danish 06:00 hour; skipping."
+              exit 0
+            fi
+          fi
+          if [[ -z "$TED_IMPORT_KEY" ]]; then
+            echo "Missing TED_IMPORT_KEY"
+            exit 1
+          fi
+          response=$(mktemp)
+          trap 'rm -f "$response"' EXIT
+          status=$(curl --silent --show-error --max-time 180 --output "$response" --write-out '%{http_code}' --request POST --header "apikey: $TED_IMPORT_KEY" --header 'Content-Type: application/json' --data '{}' 'https://tsajidpnipailnehjtsv.supabase.co/functions/v1/ted-import')
+          if [[ "$status" != 200 ]]; then
+            echo "Import failed: HTTP $status"
+            exit 1
+          fi
+          jq -e '.ok == true and (.imported | type == "number") and (.withFutureDeadline | type == "number")' "$response" >/dev/null
+          jq '{ok, imported, withFutureDeadline, mode}' "$response"

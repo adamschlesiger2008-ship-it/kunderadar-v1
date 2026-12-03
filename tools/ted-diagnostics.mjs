@@ -28,7 +28,21 @@ for(const scope of ['ACTIVE','ALL']) for(const excludeToday of [false,true]){
 results.samples=[];
 for(const n of samples){
  const id=n['publication-number'],url='https://ted.europa.eu/en/notice/'+id+'/xml';
- try{const r=await fetch(url,{signal:AbortSignal.timeout(30000)});if(!r.ok)throw Error('HTTP '+r.status);const xml=await r.text();if(!/^\s*(?:<\?xml|<(?:[\w-]+:)?(?:ContractNotice|ContractAwardNotice|PriorInformationNotice)\b)/i.test(xml)||/<html\b/i.test(xml.slice(0,1000)))throw Error('Not XML');await writeFile(dir+'/'+id+'.xml',xml);results.samples.push({id,url,searchFields:n,downloaded:true});}catch(e){results.samples.push({id,url,downloaded:false,error:e.message});}
+ let downloaded=false, attempts=[];
+ for(const candidate of [url,url.replace('/en/','/da/')]){
+ try{
+ const r=await fetch(candidate,{headers:{Accept:'application/xml,text/xml;q=0.9,*/*;q=0.1'},signal:AbortSignal.timeout(30000)});
+ const xml=await r.text();
+ const meta={status:r.status,contentType:r.headers.get('content-type'),bytes:Buffer.byteLength(xml),finalUrl:r.url};
+ attempts.push(meta);
+ if(!r.ok)continue;
+ const root=xml.replace(/^\uFEFF/,'').replace(/^\s*<\?xml[^?]*\?>/,'').trimStart();
+ if(!/^<(?:[\w.-]+:)?(?:ContractNotice|ContractAwardNotice|PriorInformationNotice|TED_EXPORT)\b/.test(root))continue;
+ await writeFile(dir+'/'+id+'.xml',xml);results.samples.push({id,url:candidate,searchFields:n,downloaded:true,attempts});downloaded=true;break;
+ }catch(e){attempts.push({error:e.message});}
+ }
+ if(!downloaded)results.samples.push({id,url,downloaded:false,attempts});
+
 }
 await writeFile(dir+'/report.json',JSON.stringify(results,null,2));
 console.log(JSON.stringify({...results,comparisons:results.comparisons.map(({futureIds,...r})=>r),samples:results.samples.map(({searchFields,...r})=>r)},null,2));

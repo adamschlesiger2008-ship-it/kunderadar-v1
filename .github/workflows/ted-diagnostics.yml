@@ -1,0 +1,29 @@
+name: TED diagnostics
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnostics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compare filters and collect XML
+        run: |
+          node --check tools/ted-diagnostics.mjs
+          node tools/ted-diagnostics.mjs
+      - name: Upload diagnostic samples
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ted-diagnostics
+          path: |
+            ted-diagnostics/
+            tools/ted-diagnostics.mjs
+            tools/ted-branch-analysis.mjs
+          retention-days: 7
+          if-no-files-found: error

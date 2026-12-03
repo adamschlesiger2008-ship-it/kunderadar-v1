@@ -1,0 +1,35 @@
+import {mkdir,writeFile} from 'node:fs/promises';
+const now=new Date(), fmt=d=>d.toISOString().slice(0,10).replaceAll('-','');
+const since=fmt(new Date(+now-90*86400000)), today=fmt(now);
+const dir='ted-diagnostics';await mkdir(dir,{recursive:true});
+const base='place-of-performance = DNK AND form-type = competition AND publication-date >= '+since;
+const future=n=>Array.isArray(n.deadline)&&n.deadline.some(d=>typeof d==='string'&&Date.parse(d)>+now);
+const results={asOf:now.toISOString(),since,today,comparisons:[]};
+let samples=[];
+for(const scope of ['ACTIVE','ALL']) for(const excludeToday of [false,true]){
+ const query=base+(excludeToday?' AND publication-date < '+today:'');
+ const rows=new Map();let total;
+ for(let page=1;page<=100;page++){
+ const r=await fetch('https://api.ted.europa.eu/v3/notices/search',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({query,fields:['publication-number','publication-date','classification-cpv','deadline'],scope,page,limit:100,paginationMode:'PAGE_NUMBER'}),signal:AbortSignal.timeout(30000)});
+ if(!r.ok)throw Error('TED HTTP '+r.status);
+ const d=await r.json();if(!Array.isArray(d.notices)||!Number.isInteger(d.totalNoticeCount))throw Error('Invalid response');
+ if(total!==undefined&&total!==d.totalNoticeCount)throw Error('Changing total');total=d.totalNoticeCount;
+ for(const n of d.notices){const id=n['publication-number'];if(!/^\d+-\d{4}$/.test(id))throw Error('Invalid ID');rows.set(id,n);}
+ if(rows.size>=total||!d.notices.length)break;
+ }
+ if(rows.size!==total)throw Error('Incomplete results');
+ const a=[...rows.values()];
+ results.comparisons.push({scope,excludeToday,query,total,futureDeadline:a.filter(future).length,missingDeadline:a.filter(n=>!Array.isArray(n.deadline)||!n.deadline.length).length,futureIds:a.filter(future).map(n=>n['publication-number'])});
+ if(scope==='ACTIVE'&&!excludeToday){
+ const multi=a.filter(n=>future(n)&&n.deadline.length>1);
+ samples=[...new Map([...multi.slice(0,3),...a.filter(future).slice(0,4),...a.filter(n=>!Array.isArray(n.deadline)||!n.deadline.length).slice(0,2),...a.filter(n=>!future(n)&&Array.isArray(n.deadline)&&n.deadline.length).slice(0,1)].map(n=>[n['publication-number'],n])).values()].slice(0,10);
+ }
+}
+results.samples=[];
+for(const n of samples){
+ const id=n['publication-number'],url='https://ted.europa.eu/en/notice/'+id+'/xml';
+ try{const r=await fetch(url,{signal:AbortSignal.timeout(30000)});if(!r.ok)throw Error('HTTP '+r.status);const xml=await r.text();if(!/^\s*(?:<\?xml|<(?:[\w-]+:)?(?:ContractNotice|ContractAwardNotice|PriorInformationNotice)\b)/i.test(xml)||/<html\b/i.test(xml.slice(0,1000)))throw Error('Not XML');await writeFile(dir+'/'+id+'.xml',xml);results.samples.push({id,url,searchFields:n,downloaded:true});}catch(e){results.samples.push({id,url,downloaded:false,error:e.message});}
+}
+await writeFile(dir+'/report.json',JSON.stringify(results,null,2));
+console.log(JSON.stringify({...results,comparisons:results.comparisons.map(({futureIds,...r})=>r),samples:results.samples.map(({searchFields,...r})=>r)},null,2));
+if(results.samples.filter(s=>s.downloaded).length<5)throw Error('Fewer than five XML samples downloaded');

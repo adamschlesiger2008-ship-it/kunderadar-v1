@@ -327,3 +327,41 @@ export function supersededNotices(
   }
   return identities;
 }
+
+/** Archived TED forms are surfaced for review, since F14 amendments need resolving separately. */
+export function legacyTenderDeadline(
+  xml: string,
+  expectedPublication: string,
+): string | undefined {
+  const root = parseTree(xml);
+  const namespace = root.uri;
+  if (
+    root.local !== "TED_EXPORT" ||
+    !/^http:\/\/publications\.europa\.eu\/resource\/schema\/ted\/R2\.0\.\d+\/publication$/
+      .test(namespace)
+  ) return;
+  const coded = find(root, [namespace, "CODED_DATA_SECTION"]);
+  const reference = value(coded, [namespace, "NOTICE_DATA"], [
+    namespace,
+    "NO_DOC_OJS",
+  ]);
+  const id = /^(\d{4})\/S \d+-([0-9]{1,8})$/.exec(reference ?? "");
+  if (!id || publicationKey(id[2] + "-" + id[1]) !== expectedPublication) {
+    throw new Error("Legacy XML publication number mismatch");
+  }
+  const forms = find(root, [namespace, "FORM_SECTION"]);
+  const dates = forms?.children.flatMap((form) => {
+    if (!/^F(?:02|05)_2014$/.test(form.local) || form.uri !== namespace) {
+      return [];
+    }
+    const procedure = find(form, [namespace, "PROCEDURE"]);
+    const time = value(procedure, [namespace, "TIME_RECEIPT_TENDERS"]);
+    const date = deadlineUtc(
+      value(procedure, [namespace, "DATE_RECEIPT_TENDERS"]),
+      time && /^\d{2}:\d{2}$/.test(time) ? time + ":00" : time,
+    );
+    return date ? [date] : [];
+  }) ?? [];
+  const uniqueDates = [...new Set(dates)];
+  return uniqueDates.length === 1 ? uniqueDates[0] : undefined;
+}

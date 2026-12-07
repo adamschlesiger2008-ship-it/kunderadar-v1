@@ -13,7 +13,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 SEARCH = "https://api.ted.europa.eu/v3/notices/search"
-FIELDS = ["publication-number", "publication-date", "form-type", "classification-cpv", "deadline", "deadline-receipt-request", "dps-usage-lot"]
+FIELDS = ["notice-title", "publication-number", "publication-date", "form-type", "classification-cpv", "deadline", "deadline-receipt-request", "dps-usage-lot"]
 MAX_BYTES = 16 * 1024 * 1024
 
 
@@ -156,13 +156,17 @@ def main():
     parser.add_argument("directory", type=Path)
     parser.add_argument("--as-of", help="UTC ISO time, defaults to now on first run")
     parser.add_argument("--search-only", action="store_true")
+    parser.add_argument("--xml-cache", type=Path, help="shared publication XML cache across snapshots")
     parser.add_argument("--archives", type=Path, help="directory with TED daily/monthly .tar.gz files")
     parser.add_argument("--archives-only", action="store_true")
-    parser.add_argument("--cohort", action="append", choices=("active", "all", "buyer", "older"), help="limit XML downloads to named cohort(s)")
+    parser.add_argument("--max-downloads", type=int, help="cap cache misses attempted in this run")
+    parser.add_argument("--cohort", action="append", choices=("active", "all", "buyer", "older", "olderBuyer"), help="limit XML downloads to named cohort(s)")
     args = parser.parse_args()
+    if args.max_downloads is not None and args.max_downloads < 1:
+        parser.error("--max-downloads must be positive")
     args.directory.mkdir(parents=True, exist_ok=True)
-    xml = args.directory / "xml"
-    xml.mkdir(exist_ok=True)
+    xml = args.xml_cache or args.directory / "xml"
+    xml.mkdir(parents=True, exist_ok=True)
     manifest = args.directory / "search.json"
     client = TedClient()
     started = time.monotonic()
@@ -170,6 +174,9 @@ def main():
         snapshot = json.loads(manifest.read_text())
     else:
         now = datetime.fromisoformat(args.as_of) if args.as_of else datetime.now(timezone.utc)
+        if now.tzinfo is None:
+            parser.error("--as-of requires a timezone")
+        now = now.astimezone(timezone.utc)
         window = (now - timedelta(days=90)).strftime("%Y%m%d")
         competition = "form-type = competition"
         place = "place-of-performance = DNK"
@@ -179,13 +186,16 @@ def main():
             ("all", base, "ALL"),
             ("buyer", f"buyer-country = DNK AND NOT ({place}) AND {competition} AND publication-date >= {window}", "ACTIVE"),
             ("older", f"{place} AND {competition} AND publication-date < {window} AND deadline-receipt-request >= {now:%Y%m%d}", "ACTIVE"),
+            ("olderBuyer", f"buyer-country = DNK AND NOT ({place}) AND {competition} AND publication-date < {window} AND deadline-receipt-request >= {now:%Y%m%d}", "ACTIVE"),
         ):
             try:
                 snapshot["sets"][label] = get_search(client, query, scope)
             except (ValueError, HTTPError, URLError, TimeoutError) as error:
                 print(f"{label}: {error}", flush=True)
                 snapshot["sets"][label] = {"error": str(error), "query": query, "scope": scope}
-        manifest.write_text(json.dumps(snapshot, ensure_ascii=False))
+        temporary = manifest.with_suffix(".tmp")
+        temporary.write_text(json.dumps(snapshot, ensure_ascii=False))
+        temporary.replace(manifest)
     for label, result in snapshot["sets"].items():
         print(f"{label}: {result.get('reported', result.get('error'))}", flush=True)
     if args.search_only:
@@ -209,19 +219,28 @@ def main():
         sequence, year = number.split("-")
         return int(year), int(sequence)
     ordered = sorted(ids & active, key=newest, reverse=True) + sorted(ids - active, key=newest, reverse=True)
+    missing = [key for key in ordered if not (xml / f"{key}.xml").is_file()]
+    pending = missing[:args.max_downloads]
     errors = {}
     with ThreadPoolExecutor(max_workers=4) as executor:
-        for index, (key, error) in enumerate(executor.map(lambda key: collect_xml(client, xml, key), ordered), 1):
+        for index, (key, error) in enumerate(executor.map(lambda key: collect_xml(client, xml, key), pending), 1):
             if error:
                 errors[key] = error
             if index % 50 == 0:
-                print(f"XML {index}/{len(ids)}, errors: {len(errors)} (HTTP {client.requests}, 429 {client.rate_limits})", flush=True)
+                print(f"XML {index}/{len(pending)}, errors: {len(errors)} (HTTP {client.requests}, 429 {client.rate_limits})", flush=True)
     metrics = {
-        "expected": len(ids), "downloaded": len(ids) - len(errors), "errors": errors,
+        "expected": len(ids),
+        "cachedAtStart": len(ids) - len(missing),
+        "downloaded": len(ids) - len(missing) + len(pending) - len(errors),
+        "deferred": len(missing) - len(pending),
+        "errors": errors,
         "requestsThisRun": client.requests, "rateLimitsThisRun": client.rate_limits,
         "bytesThisRun": client.bytes, "secondsThisRun": round(time.monotonic() - started, 2),
     }
-    (args.directory / "collection.json").write_text(json.dumps(metrics, ensure_ascii=False))
+    target = args.directory / "collection.json"
+    temporary = target.with_suffix(".tmp")
+    temporary.write_text(json.dumps(metrics, ensure_ascii=False))
+    temporary.replace(target)
     print({key: value for key, value in metrics.items() if key != "errors"}, flush=True)
 
 

@@ -329,7 +329,9 @@ export function createTedImport(deps: Dependencies) {
       // A production dry-run deployment must never write to staging by default.
       // Explicit write permission is separate from the receipt-deadline feature flag.
       if (deps.env("TED_ENABLE_STAGING_WRITES") !== "true") {
-        return response({ error: "Staging writes disabled; use dry_run=receipt or dry_run=1" }, 409);
+        return response({
+          error: "Staging writes disabled; use dry_run=receipt or dry_run=1",
+        }, 409);
       }
 
       const url = deps.env("SUPABASE_URL") +

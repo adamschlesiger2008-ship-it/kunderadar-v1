@@ -37,5 +37,6 @@ jobs:
           node-version: '22'
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npx --yes --package=deno@2.9.6 deno fmt --check
-      - run: npx --yes --package=deno@2.9.6 deno check index.ts
+      - run: npx --yes --package=deno@2.9.6 deno check index.ts audit.ts
       - run: npx --yes --package=deno@2.9.6 deno test --allow-read=../../../tools/ted_xml/fixtures
+      - run: npx --yes --package=esbuild@0.27.3 esbuild index.ts --bundle --format=esm --platform=neutral --main-fields=main --legal-comments=inline --outfile="$RUNNER_TEMP/ted-import.js"

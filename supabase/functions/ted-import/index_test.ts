@@ -1,6 +1,11 @@
 import { deepStrictEqual, equal, throws } from "node:assert/strict";
 import { createTedImport } from "./handler.ts";
-import { deadlineUtc, parseTedXml } from "./ted-xml.ts";
+import {
+  deadlineUtc,
+  geographicBasis,
+  parseTedXml,
+  submissionDeadlines,
+} from "./ted-xml.ts";
 
 const NOW = Date.parse("2026-12-03T19:00:00Z");
 const KEY = "sb_secret_test_fixture";
@@ -36,6 +41,7 @@ function request(body: unknown = {}, dryRun = false, key = KEY) {
 function setup(
   pages: { notices: ReturnType<typeof notice>[]; totalNoticeCount: number }[],
   now = NOW,
+  useReceipt = false,
 ) {
   const writes: unknown[] = [];
   const calls: unknown[] = [];
@@ -44,6 +50,7 @@ function setup(
       return {
         SUPABASE_SECRET_KEYS: JSON.stringify({ ted_import: KEY }),
         SUPABASE_URL: "https://database.invalid",
+        TED_USE_RECEIPT_DEADLINES: String(useReceipt),
       }[name];
     },
     now: () => now,
@@ -98,6 +105,7 @@ Deno.test("TED XML restores lot deadlines and keeps publication count distinct f
     after: 3,
     added: ["839785-2026", "842268-2026"],
     removed: ["842034-2026", "839910-2026"],
+    futureIds: ["839785-2026", "842268-2026", "12345-2026"],
     changes: ["839785-2026", "842268-2026", "842034-2026", "839910-2026"],
   });
   deepStrictEqual(resultBody.changes[0].deadlines, [
@@ -248,5 +256,97 @@ Deno.test("read-only 7 December sample reproduces the four missing API deadlines
     "842586-2026",
   ]);
   deepStrictEqual(comparison.removed, []);
+  deepStrictEqual(writes, []);
+});
+
+Deno.test("receipt dry run and flagged staging use only receipt deadline fields", async () => {
+  const expiry = "2027-01-11T08:00:00Z";
+  const { handler, writes } = setup(
+    [{
+      notices: [
+        { ...notice("839785"), "deadline-receipt-request": [expiry, expiry] },
+        notice("839910", [expiry]),
+        { ...notice("841504"), "deadline-receipt-request": [expiry] },
+      ] as ReturnType<typeof notice>[],
+      totalNoticeCount: 3,
+    }],
+    NOW,
+    true,
+  );
+  const dryRun = await handler(
+    new Request("http://fixture.invalid/?dry_run=receipt", {
+      method: "POST",
+      headers: { apikey: KEY },
+    }),
+  );
+  deepStrictEqual(await dryRun.json(), {
+    ok: true,
+    mode: "receipt deadline dry run",
+    evaluated: 3,
+    before: 1,
+    after: 2,
+  });
+  equal(writes.length, 0);
+  const result = await handler(request());
+  equal(result.status, 200);
+  const [rows] = writes as { deadlines: string[] }[][];
+  deepStrictEqual(rows.map((row) => row.deadlines), [[expiry], [], [expiry]]);
+});
+
+Deno.test("padded duplicates and a timed-out search fail before staging", async () => {
+  const duplicate = setup([{
+    notices: [notice("839785"), notice("00839785")],
+    totalNoticeCount: 2,
+  }]);
+  equal((await duplicate.handler(request())).status, 502);
+  deepStrictEqual(duplicate.writes, []);
+  const timedOut = setup([{
+    notices: [notice("839785")],
+    totalNoticeCount: 1,
+    timedOut: true,
+  } as { notices: ReturnType<typeof notice>[]; totalNoticeCount: number }]);
+  equal((await timedOut.handler(request())).status, 502);
+  deepStrictEqual(timedOut.writes, []);
+});
+
+Deno.test("submission keeps participation distinct from a tender and a question deadline", async () => {
+  const xml = (await fixture("00839785"))
+    .replaceAll(
+      "TenderSubmissionDeadlinePeriod",
+      "ParticipationRequestReceptionPeriod",
+    );
+  const lot = parseTedXml(xml).lots[0];
+  equal(lot.deadline, undefined);
+  equal(lot.participationDeadline, "2027-01-11T08:00:00.000Z");
+  deepStrictEqual(submissionDeadlines(lot), [lot.participationDeadline]);
+});
+
+Deno.test("geography requires a Danish delivery location before using buyer fallback", async () => {
+  const { lots: [lot] } = parseTedXml(await fixture("00839785"));
+  const danish = { nuts: ["DK011"], countries: ["DNK"] };
+  const foreign = { nuts: ["SE110"], countries: ["SWE"] };
+  equal(
+    geographicBasis({ ...lot, places: [danish] }, [foreign], "DK01"),
+    "performance",
+  );
+  equal(geographicBasis({ ...lot, places: [foreign] }, [danish]), "none");
+  equal(geographicBasis({ ...lot, places: [] }, [danish], "DK01"), "buyer");
+  equal(geographicBasis({ ...lot, places: [] }, [danish, undefined]), "none");
+  equal(
+    geographicBasis({ ...lot, places: [{ nuts: [], countries: ["DNK"] }] }, []),
+    "performance",
+  );
+});
+
+Deno.test("receipt flag cannot overwrite staging when TED omits all receipt deadlines", async () => {
+  const { handler, writes } = setup(
+    [{
+      notices: [notice("839785", ["2027-01-11T08:00:00Z"])],
+      totalNoticeCount: 1,
+    }],
+    NOW,
+    true,
+  );
+  equal((await handler(request())).status, 502);
   deepStrictEqual(writes, []);
 });

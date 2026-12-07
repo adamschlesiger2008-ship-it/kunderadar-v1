@@ -1,4 +1,4 @@
-import { SaxesParser } from "npm:saxes@6.0.0";
+import { SaxesParser } from "saxes";
 
 const UBL = "urn:oasis:names:specification:ubl:schema:xsd:";
 const CAC = UBL + "CommonAggregateComponents-2";
@@ -122,7 +122,8 @@ export function deadlineUtc(date?: string, time?: string): string | undefined {
     )
   ) {
     if (copenhagen.format(candidate).replace(" ", "T") === wall) {
-      return new Date(candidate + Number("0" + fraction) * 1000).toISOString();
+      return new Date(candidate + Number(fraction.slice(1, 4).padEnd(3, "0")))
+        .toISOString();
     }
   }
 }
@@ -132,6 +133,13 @@ export function publicationKey(id: string): string {
     throw new Error("Invalid XML publication number");
   }
   return id.replace(/^0+(?=\d)/, "");
+}
+
+function geography(address: Element | undefined) {
+  return {
+    nuts: values(address, [CBC, "CountrySubentityCode"]),
+    countries: values(address, [CAC, "Country"], [CBC, "IdentificationCode"]),
+  };
 }
 
 function projectFields(project: Element | undefined) {
@@ -144,10 +152,10 @@ function projectFields(project: Element | undefined) {
   return {
     mainCpv: cpv("MainCommodityClassification"),
     additionalCpv: cpv("AdditionalCommodityClassification"),
-    nuts: values(project, [CAC, "RealizedLocation"], [CAC, "Address"], [
-      CBC,
-      "CountrySubentityCode",
-    ]),
+    places: findAll(project, [CAC, "RealizedLocation"], [CAC, "Address"])
+      .map(geography).filter((place) =>
+        place.nuts.length || place.countries.length
+      ),
   };
 }
 
@@ -182,24 +190,71 @@ export function parseTedXml(xml: string) {
     "ChangedNoticeIdentifier",
   ]);
   const prior = /^(.+)-(\d+)$/.exec(changed ?? "");
+  const organizations = new Map(
+    findAll(extension, [EFAC, "Organizations"], [EFAC, "Organization"], [
+      EFAC,
+      "Company",
+    ])
+      .map((company) =>
+        [
+          value(company, [CAC, "PartyIdentification"], [CBC, "ID"]),
+          geography(find(company, [CAC, "PostalAddress"])),
+        ] as const
+      ),
+  );
+  const buyers = findAll(root, [CAC, "ContractingParty"]).map((buyer) => {
+    const id = value(buyer, [CAC, "Party"], [CAC, "PartyIdentification"], [
+      CBC,
+      "ID",
+    ]);
+    return id ? organizations.get(id) : undefined;
+  });
   const project = projectFields(find(root, [CAC, "ProcurementProject"]));
   const lots = findAll(root, [CAC, "ProcurementProjectLot"]).map((lot) => {
     const fields = projectFields(find(lot, [CAC, "ProcurementProject"]));
-    const deadline = find(lot, [CAC, "TenderingProcess"], [
-      CAC,
-      "TenderSubmissionDeadlinePeriod",
-    ]);
+    const process = find(lot, [CAC, "TenderingProcess"]);
+    const expiry = (period: Element | undefined) =>
+      deadlineUtc(
+        value(period, [CBC, "EndDate"]),
+        value(period, [CBC, "EndTime"]),
+      );
+    const deadline = expiry(
+      find(process, [CAC, "TenderSubmissionDeadlinePeriod"]),
+    );
+    const participationDeadline = expiry(
+      find(process, [CAC, "ParticipationRequestReceptionPeriod"]),
+    );
+    const expressionDeadline = expiry(
+      find(
+        process,
+        [EXT, "UBLExtensions"],
+        [EXT, "UBLExtension"],
+        [EXT, "ExtensionContent"],
+        [EFEXT, "EformsExtension"],
+        [EFAC, "InterestExpressionReceptionPeriod"],
+      ),
+    );
+    const dps = findAll(process, [CAC, "ContractingSystem"], [
+      CBC,
+      "ContractingSystemTypeCode",
+    ])
+      .some((code) =>
+        code.attrs.listName === "dps-usage" &&
+        ["dps-list", "dps-nlist"].includes(code.text.trim())
+      );
+    const places = fields.places.length ? fields.places : project.places;
     return {
       id: value(lot, [CBC, "ID"]),
       mainCpv: fields.mainCpv.length ? fields.mainCpv : project.mainCpv,
       additionalCpv: fields.additionalCpv.length
         ? fields.additionalCpv
         : project.additionalCpv,
-      nuts: fields.nuts.length ? fields.nuts : project.nuts,
-      deadline: deadlineUtc(
-        value(deadline, [CBC, "EndDate"]),
-        value(deadline, [CBC, "EndTime"]),
-      ),
+      places,
+      nuts: unique(places.flatMap((place) => place.nuts)),
+      deadline,
+      participationDeadline,
+      expressionDeadline,
+      dps,
     };
   });
   return {
@@ -214,8 +269,61 @@ export function parseTedXml(xml: string) {
         fields,
       ) => [...fields.mainCpv, ...fields.additionalCpv]),
     ),
+    buyers,
     lots,
   };
 }
 
 export type TedXmlNotice = ReturnType<typeof parseTedXml>;
+
+type Geography = ReturnType<typeof geography>;
+
+export function geographicBasis(
+  lot: TedXmlNotice["lots"][number],
+  buyers: TedXmlNotice["buyers"],
+  prefix = "DK",
+): "performance" | "buyer" | "none" {
+  if (!/^DK(?:[0-9A-Z]{0,3})$/.test(prefix)) return "none";
+  function matches(place: Geography) {
+    if (place.countries.length && !place.countries.includes("DNK")) {
+      return false;
+    }
+    return place.nuts.length
+      ? place.nuts.some((location) => location.startsWith(prefix))
+      : prefix === "DK" && place.countries.includes("DNK");
+  }
+  if (lot.places.length) {
+    return lot.places.some(matches) ? "performance" : "none";
+  }
+  return buyers.length && buyers.every((buyer) => buyer && matches(buyer))
+    ? "buyer"
+    : "none";
+}
+
+export function submissionDeadlines(
+  lot: TedXmlNotice["lots"][number],
+): string[] {
+  return [lot.deadline, lot.participationDeadline, lot.expressionDeadline]
+    .filter((date): date is string => date !== undefined);
+}
+
+export function noticeIdentity(
+  notice: Pick<TedXmlNotice, "id" | "version">,
+): string {
+  return JSON.stringify([
+    notice.id,
+    notice.version.replace(/^0+(?=[0-9])/, ""),
+  ]);
+}
+
+export function supersededNotices(
+  notices: Iterable<TedXmlNotice>,
+): Set<string> {
+  const identities = new Set<string>();
+  for (const notice of notices) {
+    if (!notice.competition || !notice.replaces) continue;
+    const replaced = noticeIdentity(notice.replaces);
+    if (replaced !== noticeIdentity(notice)) identities.add(replaced);
+  }
+  return identities;
+}

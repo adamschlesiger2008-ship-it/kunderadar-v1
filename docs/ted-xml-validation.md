@@ -48,3 +48,5 @@ npx --yes --package=deno@2.9.6 deno test --allow-read=../../../tools/ted_xml/fix
 ```
 
 Deno-testene tillader kun fillæsning fra fixture-mappen. De gennemfører den normale HTTP-import mod en simuleret database og kontrollerer, at dry run og ufuldstændig paginering ikke foretager databasekald. En eventuel senere aktivering af XML i den skrivende import bør baseres på et komplet, tidsstemplet TED-datasæt med dækningsgrad og før/efter-ID'er. Afstemning af 88 kræver kørselslink eller et arkiveret ID-udtræk.
+
+Den efterfølgende [fulde sammenligning af 824 publikationer](ted-full-comparison-2026-12-07.md) dokumenterer resultaterne for de gamle søgedata, TEDs modtagelsesfelt og XML.

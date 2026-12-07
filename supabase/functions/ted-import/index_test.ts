@@ -42,6 +42,7 @@ function setup(
   pages: { notices: ReturnType<typeof notice>[]; totalNoticeCount: number }[],
   now = NOW,
   useReceipt = false,
+  allowWrites = true,
 ) {
   const writes: unknown[] = [];
   const calls: unknown[] = [];
@@ -51,6 +52,7 @@ function setup(
         SUPABASE_SECRET_KEYS: JSON.stringify({ ted_import: KEY }),
         SUPABASE_URL: "https://database.invalid",
         TED_USE_RECEIPT_DEADLINES: String(useReceipt),
+        TED_ENABLE_STAGING_WRITES: String(allowWrites),
       }[name];
     },
     now: () => now,
@@ -348,5 +350,21 @@ Deno.test("receipt flag cannot overwrite staging when TED omits all receipt dead
     true,
   );
   equal((await handler(request())).status, 502);
+  deepStrictEqual(writes, []);
+});
+
+Deno.test("read-only deployment cannot write staging without explicit permission", async () => {
+  const { handler, writes } = setup([{
+    notices: [notice("839785", ["2027-01-11T08:00:00Z"])],
+    totalNoticeCount: 1,
+  }], NOW, false, false);
+  const ordinary = await handler(request());
+  equal(ordinary.status, 409);
+  deepStrictEqual(writes, []);
+  const receiptDryRun = await handler(new Request(
+    "http://fixture.invalid/?dry_run=receipt",
+    { method: "POST", headers: { apikey: KEY } },
+  ));
+  equal(receiptDryRun.status, 200);
   deepStrictEqual(writes, []);
 });

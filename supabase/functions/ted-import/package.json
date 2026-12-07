@@ -1,0 +1,10 @@
+{
+  "name": "kunderadar-ted-import",
+  "private": true,
+  "dependencies": {
+    "saxes": "6.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.3"
+  }
+}

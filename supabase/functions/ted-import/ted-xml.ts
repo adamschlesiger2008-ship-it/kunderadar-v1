@@ -1,0 +1,221 @@
+import { SaxesParser } from "npm:saxes@6.0.0";
+
+const UBL = "urn:oasis:names:specification:ubl:schema:xsd:";
+const CAC = UBL + "CommonAggregateComponents-2";
+const CBC = UBL + "CommonBasicComponents-2";
+const EXT = UBL + "CommonExtensionComponents-2";
+const EF = "http://data.europa.eu/p27/";
+const EFAC = EF + "eforms-ubl-extension-aggregate-components/1";
+const EFBC = EF + "eforms-ubl-extension-basic-components/1";
+const EFEXT = EF + "eforms-ubl-extensions/1";
+
+type Element = {
+  local: string;
+  uri: string;
+  text: string;
+  attrs: Record<string, string>;
+  children: Element[];
+};
+
+function parseTree(xml: string): Element {
+  const document: Element = {
+    local: "",
+    uri: "",
+    text: "",
+    attrs: {},
+    children: [],
+  };
+  const stack = [document];
+  const parser = new SaxesParser({ xmlns: true });
+  parser.on("doctype", () => {
+    throw new Error("DOCTYPE is unsupported");
+  });
+  parser.on("opentag", (tag) => {
+    if (stack.length > 64) throw new Error("XML nesting limit exceeded");
+    const el: Element = {
+      local: tag.local,
+      uri: tag.uri,
+      text: "",
+      attrs: Object.fromEntries(
+        Object.values(tag.attributes).filter((attr) => !attr.uri)
+          .map((attr) => [attr.local, attr.value]),
+      ),
+      children: [],
+    };
+    stack.at(-1)!.children.push(el);
+    stack.push(el);
+  });
+  const append = (value: string) => {
+    stack.at(-1)!.text += value;
+  };
+  parser.on("text", append);
+  parser.on("cdata", append);
+  parser.on("closetag", () => {
+    stack.pop();
+  });
+  parser.write(xml).close();
+  return document.children[0];
+}
+
+type Name = [string, string];
+function findAll(el: Element | undefined, ...path: Name[]): Element[] {
+  return path.reduce(
+    (parents, [uri, local]) =>
+      parents.flatMap((parent) =>
+        parent.children.filter((child) =>
+          child.uri === uri && child.local === local
+        )
+      ),
+    el ? [el] : [],
+  );
+}
+const find = (el: Element | undefined, ...path: Name[]) =>
+  findAll(el, ...path)[0];
+const value = (el: Element | undefined, ...path: Name[]) =>
+  find(el, ...path)?.text.trim() || undefined;
+const values = (el: Element | undefined, ...path: Name[]) =>
+  findAll(el, ...path).map((child) => child.text.trim()).filter(Boolean);
+const unique = <T>(items: T[]) => [...new Set(items)];
+
+const copenhagen = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Europe/Copenhagen",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+
+export function deadlineUtc(date?: string, time?: string): string | undefined {
+  const dateParts = /^(\d{4}-\d{2}-\d{2})(Z|[+-]\d{2}:\d{2})?$/.exec(
+    date ?? "",
+  );
+  const timeParts = /^(\d{2}:\d{2}:\d{2})(\.\d+)?(Z|[+-]\d{2}:\d{2})?$/.exec(
+    time ?? "23:59:59",
+  );
+  if (!dateParts || !timeParts) return;
+  const wall = dateParts[1] + "T" + timeParts[1];
+  const fraction = timeParts[2] ?? "";
+  const civil = Date.parse(wall + "Z");
+  if (
+    !Number.isFinite(civil) ||
+    new Date(civil).toISOString().slice(0, 19) !== wall
+  ) return;
+  const explicitOffset = timeParts[3] ?? dateParts[2];
+  if (explicitOffset) {
+    const instant = Date.parse(wall + fraction + explicitOffset);
+    return Number.isFinite(instant)
+      ? new Date(instant).toISOString()
+      : undefined;
+  }
+  // Sample both sides of any Copenhagen DST transition. Earlier instant wins
+  // when the local clock repeats, consistent with the Python reference.
+  const day = 86_400_000;
+  const offsets = [civil - day, civil + day].map((instant) =>
+    Date.parse(copenhagen.format(instant).replace(" ", "T") + "Z") - instant
+  );
+  for (
+    const candidate of offsets.map((offset) => civil - offset).sort((a, b) =>
+      a - b
+    )
+  ) {
+    if (copenhagen.format(candidate).replace(" ", "T") === wall) {
+      return new Date(candidate + Number("0" + fraction) * 1000).toISOString();
+    }
+  }
+}
+
+export function publicationKey(id: string): string {
+  if (!/^\d{1,8}-\d{4}$/.test(id)) {
+    throw new Error("Invalid XML publication number");
+  }
+  return id.replace(/^0+(?=\d)/, "");
+}
+
+function projectFields(project: Element | undefined) {
+  function cpv(kind: string) {
+    return values(project, [CAC, kind], [CBC, "ItemClassificationCode"])
+      .map((code) => code.replace(/-\d$/, "")).filter((code) =>
+        /^\d{8}$/.test(code)
+      );
+  }
+  return {
+    mainCpv: cpv("MainCommodityClassification"),
+    additionalCpv: cpv("AdditionalCommodityClassification"),
+    nuts: values(project, [CAC, "RealizedLocation"], [CAC, "Address"], [
+      CBC,
+      "CountrySubentityCode",
+    ]),
+  };
+}
+
+export function parseTedXml(xml: string) {
+  const root = parseTree(xml);
+  const supported = [
+    "ContractNotice",
+    "ContractAwardNotice",
+    "PriorInformationNotice",
+  ];
+  if (
+    !root || !supported.includes(root.local) ||
+    root.uri !== UBL + root.local + "-2"
+  ) {
+    throw new Error("Unsupported TED XML root");
+  }
+  const extension = find(root, [EXT, "UBLExtensions"], [EXT, "UBLExtension"], [
+    EXT,
+    "ExtensionContent",
+  ], [EFEXT, "EformsExtension"]);
+  const publication = value(extension, [EFAC, "Publication"], [
+    EFBC,
+    "NoticePublicationID",
+  ]);
+  const id = value(root, [CBC, "ID"]);
+  const version = value(root, [CBC, "VersionID"]);
+  if (!publication || !id || !version) {
+    throw new Error("Incomplete TED XML identity");
+  }
+  const changed = value(extension, [EFAC, "Changes"], [
+    EFBC,
+    "ChangedNoticeIdentifier",
+  ]);
+  const prior = /^(.+)-(\d+)$/.exec(changed ?? "");
+  const project = projectFields(find(root, [CAC, "ProcurementProject"]));
+  const lots = findAll(root, [CAC, "ProcurementProjectLot"]).map((lot) => {
+    const fields = projectFields(find(lot, [CAC, "ProcurementProject"]));
+    const deadline = find(lot, [CAC, "TenderingProcess"], [
+      CAC,
+      "TenderSubmissionDeadlinePeriod",
+    ]);
+    return {
+      id: value(lot, [CBC, "ID"]),
+      mainCpv: fields.mainCpv.length ? fields.mainCpv : project.mainCpv,
+      additionalCpv: fields.additionalCpv.length
+        ? fields.additionalCpv
+        : project.additionalCpv,
+      nuts: fields.nuts.length ? fields.nuts : project.nuts,
+      deadline: deadlineUtc(
+        value(deadline, [CBC, "EndDate"]),
+        value(deadline, [CBC, "EndTime"]),
+      ),
+    };
+  });
+  return {
+    publication: publicationKey(publication),
+    id,
+    version,
+    replaces: prior ? { id: prior[1], version: prior[2] } : undefined,
+    competition:
+      find(root, [CBC, "NoticeTypeCode"])?.attrs.listName === "competition",
+    cpv: unique(
+      [project, ...lots].flatMap((
+        fields,
+      ) => [...fields.mainCpv, ...fields.additionalCpv]),
+    ),
+    lots,
+  };
+}
+
+export type TedXmlNotice = ReturnType<typeof parseTedXml>;

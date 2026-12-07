@@ -1,0 +1,323 @@
+import { parseTedXml, publicationKey, type TedXmlNotice } from "./ted-xml.ts";
+
+const SEARCH_URL = "https://api.ted.europa.eu/v3/notices/search";
+const MAX_XML_BYTES = 8 * 1024 * 1024;
+const FIELDS = [
+  "publication-number",
+  "notice-title",
+  "buyer-name",
+  "form-type",
+  "publication-date",
+  "classification-cpv",
+  "deadline",
+];
+
+type SearchNotice = {
+  "publication-number"?: unknown;
+  "publication-date"?: unknown;
+  "notice-title"?: Partial<Record<"dan" | "eng", string>>;
+  "classification-cpv"?: unknown;
+  deadline?: unknown;
+};
+
+type Dependencies = {
+  env: (name: string) => string | undefined;
+  fetch: typeof fetch;
+  now: () => number;
+};
+
+function response(body: unknown, status = 200) {
+  return Response.json(body, {
+    status,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
+
+function stringsMatching(
+  values: unknown,
+  matches: (value: string) => boolean,
+): string[] {
+  return Array.isArray(values)
+    ? [
+      ...new Set(values.filter((value): value is string =>
+        typeof value === "string" && matches(value)
+      )),
+    ]
+    : [];
+}
+
+function toRow(notice: SearchNotice, start: string) {
+  const id = notice["publication-number"];
+  const date = notice["publication-date"];
+  const published = typeof date === "string" ? date.slice(0, 10) : "";
+  if (
+    typeof id !== "string" || !/^\d+-\d{4}$/.test(id) ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(published)
+  ) {
+    throw new Error("Invalid notice identity");
+  }
+  return {
+    publication_number: id,
+    title: notice["notice-title"]?.dan ?? notice["notice-title"]?.eng ?? null,
+    publication_date: published,
+    cpv_codes: stringsMatching(
+      notice["classification-cpv"],
+      (code) => /^\d{8}$/.test(code),
+    ),
+    deadlines: stringsMatching(
+      notice.deadline,
+      (date) =>
+        /T.*(?:Z|[+-]\d{2}:\d{2})$/.test(date) &&
+        Number.isFinite(Date.parse(date)),
+    ),
+    source_url: "https://ted.europa.eu/da/notice/-/detail/" + id,
+    raw_notice: notice,
+    last_seen_at: start,
+    review_status: "pending",
+  };
+}
+
+type Row = ReturnType<typeof toRow>;
+
+async function search(deps: Dependencies, now: number): Promise<Row[]> {
+  const start = new Date(now).toISOString();
+  const date = new Date(now - 90 * 86_400_000).toISOString().slice(0, 10)
+    .replaceAll("-", "");
+  const query =
+    "place-of-performance = DNK AND form-type = competition AND publication-date >= " +
+    date;
+  const rows = new Map<string, Row>();
+  let total = -1;
+  for (let page = 1; page <= 30; page++) {
+    const result = await deps.fetch(SEARCH_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({
+        query,
+        fields: FIELDS,
+        page,
+        limit: 100,
+        scope: "ACTIVE",
+        paginationMode: "PAGE_NUMBER",
+      }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!result.ok) throw new Error("TED HTTP " + result.status);
+    const data = await result.json();
+    if (
+      !Array.isArray(data.notices) || !Number.isInteger(data.totalNoticeCount)
+    ) {
+      throw new Error("Invalid TED response");
+    }
+    if (total !== -1 && total !== data.totalNoticeCount) {
+      throw new Error("Changing result count");
+    }
+    total = data.totalNoticeCount;
+    for (const notice of data.notices) {
+      const row = toRow(notice, start);
+      rows.set(row.publication_number, row);
+    }
+    if (rows.size >= total || !data.notices.length) break;
+  }
+  if (rows.size !== total || total === 0) {
+    throw new Error("Incomplete or empty result set");
+  }
+  return [...rows.values()];
+}
+
+async function readXmlSnapshot(request: Request) {
+  const reader = request.body?.getReader();
+  if (!reader) throw new Error("Missing XML snapshot");
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let size = 0;
+  let body = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_XML_BYTES) {
+        throw new Error("XML snapshot exceeds size limit");
+      }
+      body += decoder.decode(value, { stream: true });
+    }
+  } catch (error) {
+    await reader.cancel();
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+  const input: unknown = JSON.parse(body + decoder.decode());
+  if (
+    !Array.isArray(input) || !input.length || input.length > 100 ||
+    !input.every((entry): entry is string => typeof entry === "string")
+  ) {
+    throw new Error("Expected an array of 1–100 XML documents");
+  }
+  const snapshot = new Map<string, TedXmlNotice>();
+  for (const xml of input) {
+    const notice = parseTedXml(xml);
+    if (snapshot.has(notice.publication)) {
+      throw new Error("Duplicate XML publication number");
+    }
+    snapshot.set(notice.publication, notice);
+  }
+  return snapshot;
+}
+
+function xmlComparison(
+  rows: Row[],
+  xml: Map<string, TedXmlNotice>,
+  now: number,
+) {
+  const replacements = new Map<string, Set<string>>();
+  for (const notice of xml.values()) {
+    if (
+      !notice.competition || !notice.replaces ||
+      (notice.id === notice.replaces.id &&
+        notice.version === notice.replaces.version)
+    ) continue;
+    const versions = replacements.get(notice.replaces.id) ?? new Set<string>();
+    versions.add(notice.replaces.version);
+    replacements.set(notice.replaces.id, versions);
+  }
+  const hasFutureDeadline = (row: Row) =>
+    row.deadlines.some((deadline) => Date.parse(deadline) > now);
+  const added: string[] = [];
+  const removed: string[] = [];
+  let covered = 0;
+  const changes = [];
+  let before = 0;
+  let after = 0;
+  for (const row of rows) {
+    const notice = xml.get(publicationKey(row.publication_number));
+    const previous = hasFutureDeadline(row);
+    let current = previous;
+    if (notice) {
+      covered++;
+      const superseded = replacements.get(notice.id)?.has(notice.version);
+      const amended = {
+        ...row,
+        cpv_codes: notice.cpv.length ? notice.cpv : row.cpv_codes,
+        deadlines: notice.competition && !superseded
+          ? [
+            ...new Set(
+              notice.lots.flatMap((lot) => lot.deadline ? [lot.deadline] : []),
+            ),
+          ]
+          : [],
+      };
+      current = hasFutureDeadline(amended);
+      const oldTimes = new Set(
+        row.deadlines.map((deadline) => Date.parse(deadline)),
+      );
+      const newTimes = new Set(
+        amended.deadlines.map((deadline) => Date.parse(deadline)),
+      );
+      const oldCpv = new Set(row.cpv_codes);
+      if (
+        oldTimes.size !== newTimes.size || [...newTimes].some((time) =>
+          !oldTimes.has(time)
+        ) ||
+        oldCpv.size !== amended.cpv_codes.length ||
+        amended.cpv_codes.some((code) => !oldCpv.has(code))
+      ) {
+        changes.push({
+          publicationNumber: row.publication_number,
+          reason: superseded
+            ? "superseded"
+            : notice.competition
+            ? "lot data"
+            : "not a competition",
+          deadlines: amended.deadlines,
+          cpvCodes: amended.cpv_codes,
+        });
+      }
+    }
+    before += Number(previous);
+    after += Number(current);
+    if (current && !previous) added.push(row.publication_number);
+    if (!current && previous) removed.push(row.publication_number);
+  }
+  return {
+    ok: true,
+    mode: "XML snapshot dry run",
+    evaluated: rows.length,
+    xmlCovered: covered,
+    before,
+    after,
+    added,
+    removed,
+    changes,
+  };
+}
+
+export function createTedImport(deps: Dependencies) {
+  return async (request: Request): Promise<Response> => {
+    if (request.method !== "POST") {
+      return response({ error: "POST required" }, 405);
+    }
+    let key: string | undefined;
+    try {
+      key = JSON.parse(deps.env("SUPABASE_SECRET_KEYS") || "{}").ted_import;
+    } catch {
+      return response({ error: "Server configuration" }, 503);
+    }
+    if (
+      typeof key !== "string" || !key.startsWith("sb_secret_") ||
+      request.headers.get("apikey") !== key
+    ) {
+      return response({ error: "Forbidden" }, 403);
+    }
+    const now = deps.now();
+    const dryRun = new URL(request.url).searchParams.get("dry_run");
+    if (dryRun !== null && dryRun !== "1") {
+      return response({ error: "Invalid dry_run" }, 400);
+    }
+    let xml: Map<string, TedXmlNotice> | undefined;
+    if (dryRun === "1") {
+      try {
+        xml = await readXmlSnapshot(request);
+      } catch {
+        return response({ error: "Invalid TED XML snapshot" }, 400);
+      }
+    }
+    try {
+      const rows = await search(deps, now);
+      if (xml) return response(xmlComparison(rows, xml, now));
+
+      const url = deps.env("SUPABASE_URL") +
+        "/rest/v1/kr_ted_notices?on_conflict=publication_number";
+      const result = await deps.fetch(url, {
+        method: "POST",
+        headers: {
+          apikey: key,
+          "Content-Type": "application/json",
+          Prefer: "resolution=merge-duplicates,return=minimal,missing=default",
+        },
+        body: JSON.stringify(rows),
+        signal: AbortSignal.timeout(30_000),
+      });
+      if (!result.ok) throw new Error("Database HTTP " + result.status);
+      return response({
+        ok: true,
+        imported: rows.length,
+        withFutureDeadline: rows.filter((row) =>
+          row.deadlines.some((d) =>
+            Date.parse(d) > deps.now()
+          )
+        ).length,
+        mode: "internal staging",
+      });
+    } catch (error) {
+      console.error(
+        "TED import failed",
+        error instanceof Error ? error.message : "Unknown error",
+      );
+      return response({ error: "Import failed; see function logs" }, 502);
+    }
+  };
+}

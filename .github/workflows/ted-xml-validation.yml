@@ -22,3 +22,20 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m unittest discover -s tools/ted_xml -v
+  deno:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: supabase/functions/ted-import
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npx --yes --package=deno@2.9.6 deno fmt --check
+      - run: npx --yes --package=deno@2.9.6 deno check index.ts
+      - run: npx --yes --package=deno@2.9.6 deno test --allow-read=../../../tools/ted_xml/fixtures

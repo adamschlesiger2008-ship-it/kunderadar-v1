@@ -2,6 +2,12 @@
 
 Status 7. december 2026. Godkendelse af en produktionsændring afventes. Den eksisterende planlagte import og Supabase-funktion version 5 er aktive.
 
+## Foretrukken første udrulning: isoleret testfunktion
+
+Installér kandidaten som **en ny, selvstændig funktion** med navnet `ted-import-xml-preview` i samme Supabase-projekt og gatewayindstillingen `verify_jwt=false`. Behold `TED_ENABLE_STAGING_WRITES` fraværende eller `false`. Tilknyt **ingen cron** til testfunktionen, og ændr **ikke** den eksisterende `ted-import` (version 5), dens nøgler, cron eller database. Efter deploy testes kun 403 uden nøgle og en godkendt `POST ?dry_run=receipt` med eksisterende servernøgle. Kontrollér stagingtabel før og efter. Fjern preview-funktionen efter kontrollen eller behold den uden scheduler til senere fejlsøgning. En eventuel senere ændring af den aktive `ted-import` kræver særskilt godkendelse og plan.
+
+Denne variant foretrækkes frem for at erstatte den aktive funktion under den første læsetest, fordi den nye fail-closed-beskyttelse giver HTTP 409 på normale kald og dermed ville afbryde den daglige cron, hvis den aktive funktion blev udskiftet og ikke tilbagerullet inden næste kørsel.
+
 ## Første godkendte trin
 
 1. Kontrollér, at CI er grøn på den præcise revision i [PR #1](https://github.com/adamschlesiger2008-ship-it/kunderadar-v1/pull/1). Registrér den aktive versions nummer, konfiguration og pakkefingeraftryk, og bekræft at version 5 stadig er den aktive baseline.

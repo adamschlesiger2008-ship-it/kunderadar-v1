@@ -245,7 +245,13 @@ export function buildBatch(
       });
     } else {operations.push({
         kind: "insert",
-        row: { ...row, publication_number: id, deadlines, cpv_codes: cpv },
+        row: {
+          ...row,
+          publication_number: id,
+          source_url: "https://ted.europa.eu/da/notice/-/detail/" + id,
+          deadlines,
+          cpv_codes: cpv,
+        },
       });}
   }
   const active = snapshot.sets.active?.rows ?? [];
@@ -292,6 +298,7 @@ export function buildBatch(
           )
         ).length,
       pairedXmlOpen: comparison.after,
+      futureIds: comparison.futureIds,
       added: comparison.added,
       removed: comparison.removed,
     },
@@ -313,16 +320,23 @@ export function buildBatch(
   };
 }
 
+async function sha256(data: Uint8Array<ArrayBuffer>) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+  return [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 export async function readNotices(ids: Iterable<string>, directory: string) {
   const notices = new Map<string, TedXmlNotice>();
   const unavailable: Record<string, string> = {};
   const decoder = new TextDecoder("utf-8", { fatal: true });
   let bytes = 0;
+  const xmlHashes: Record<string, string> = {};
   const legacyDeadlines: Record<string, string> = {};
   for (const id of ids) {
     try {
       const raw = await Deno.readFile(directory + "/" + id + ".xml");
       bytes += raw.byteLength;
+      xmlHashes[id] = await sha256(raw);
       const document = decoder.decode(raw);
       if (/<(?:[\w.-]+:)?TED_EXPORT[\s>]/.test(document.slice(0, 4096))) {
         const deadline = legacyTenderDeadline(document, id);
@@ -343,7 +357,7 @@ export async function readNotices(ids: Iterable<string>, directory: string) {
         : String(error);
     }
   }
-  return { notices, unavailable, bytes, legacyDeadlines };
+  return { notices, unavailable, bytes, legacyDeadlines, xmlHashes };
 }
 
 if (import.meta.main) {
@@ -352,12 +366,14 @@ if (import.meta.main) {
     throw new Error("Usage: batch.ts SEARCH_JSON XML_CACHE [STAGING_JSON]");
   }
   const started = performance.now();
-  const snapshot: Snapshot = JSON.parse(await Deno.readTextFile(snapshotPath));
+  const input = await Deno.readFile(snapshotPath);
+  const snapshot: Snapshot = JSON.parse(new TextDecoder().decode(input));
   const { sources } = snapshotRows(snapshot);
-  const { notices, unavailable, bytes, legacyDeadlines } = await readNotices(
-    sources.keys(),
-    xmlDirectory,
-  );
+  const { notices, unavailable, bytes, legacyDeadlines, xmlHashes } =
+    await readNotices(
+      sources.keys(),
+      xmlDirectory,
+    );
   const baseline: Baseline | undefined = baselinePath
     ? JSON.parse(await Deno.readTextFile(baselinePath))
     : undefined;
@@ -367,6 +383,7 @@ if (import.meta.main) {
       {
         ...report,
         legacyDeadlines,
+        inputs: { searchSha256: await sha256(input), xmlSha256: xmlHashes },
         metrics: {
           xmlBytes: bytes,
           milliseconds: Math.round(performance.now() - started),

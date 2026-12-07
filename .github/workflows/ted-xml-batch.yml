@@ -37,6 +37,21 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npx --yes --package=deno@2.9.6 deno run --allow-read=../../../.ted-audit,../../../.ted-xml-cache batch.ts ../../../.ted-audit/search.json ../../../.ted-xml-cache > ../../../.ted-audit/report.json
+      - name: Summarize coverage and release blockers
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+
+          report = json.loads(Path(".ted-audit/report.json").read_text())
+          coverage = report["coverage"]
+          comparison = report["comparison"]
+          plan = report["writePlan"]
+          print("## TED snapshot")
+          print(f"- Parsed {coverage['parsed']} of {coverage['expected']} unique publications")
+          print(f"- Original cohort: {comparison['oldOpen']} original, {comparison['receiptOpen']} receipt, {comparison['pairedXmlOpen']} XML ({comparison['paired']} paired)")
+          print("- Release blockers: " + (", ".join(plan["blockers"]) or "none"))
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: ted-xml-audit

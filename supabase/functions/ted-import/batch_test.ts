@@ -181,3 +181,20 @@ Deno.test("legacy deadline is review evidence and legacy identity must match", (
   equal(legacyTenderDeadline(xml, "53819-2020"), "2026-12-31T22:00:00.000Z");
   throws(() => legacyTenderDeadline(xml, "53820-2020"));
 });
+
+Deno.test("ALL-only evidence can suppress an old identity but cannot make itself visible", async () => {
+  const prior = parseTedXml(await fixture("839785"));
+  const correction = parseTedXml(await fixture("841504"));
+  const source = snapshot([searchRow("839785")]);
+  source.sets.all = {
+    rows: [searchRow("839785"), searchRow("841504")],
+    reported: 2,
+  };
+  const notices = new Map([
+    [prior.publication, { ...prior, ...correction.replaces! }],
+    [correction.publication, correction],
+  ]);
+  const report = buildBatch(source, notices, {});
+  deepStrictEqual(report.suppressed, ["839785-2026"]);
+  deepStrictEqual(report.candidates, []);
+});

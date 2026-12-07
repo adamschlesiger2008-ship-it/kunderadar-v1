@@ -1,0 +1,24 @@
+name: TED XML validation
+on:
+  push:
+    branches: [ted-xml-validation]
+  pull_request:
+    paths:
+      - 'tools/ted_xml/**'
+      - 'supabase/functions/ted-import/**'
+      - '.github/workflows/ted-xml-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ted-xml-validation-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tools/ted_xml -v

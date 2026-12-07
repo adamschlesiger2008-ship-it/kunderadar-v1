@@ -1,0 +1,61 @@
+name: TED XML batch audit
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ted-xml-batch
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - id: clock
+        shell: bash
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        with:
+          path: .ted-xml-cache
+          key: ted-public-xml-v1-${{ steps.clock.outputs.day }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ted-public-xml-v1-
+      - name: Collect frozen TED inputs
+        run: python3 tools/ted_xml/collect_snapshot.py .ted-audit --xml-cache .ted-xml-cache --max-downloads 260
+      - uses: actions/cache/save@v4
+        if: always() && !cancelled()
+        with:
+          path: .ted-xml-cache
+          key: ted-public-xml-v1-${{ steps.clock.outputs.day }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Build read-only audit
+        working-directory: supabase/functions/ted-import
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx --yes --package=deno@2.9.6 deno run --allow-read=../../../.ted-audit,../../../.ted-xml-cache batch.ts ../../../.ted-audit/search.json ../../../.ted-xml-cache > ../../../.ted-audit/report.json
+      - name: Summarize coverage and release blockers
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+
+          report = json.loads(Path(".ted-audit/report.json").read_text())
+          coverage = report["coverage"]
+          comparison = report["comparison"]
+          plan = report["writePlan"]
+          print("## TED snapshot")
+          print(f"- Parsed {coverage['parsed']} of {coverage['expected']} unique publications")
+          print(f"- Original cohort: {comparison['oldOpen']} original, {comparison['receiptOpen']} receipt, {comparison['pairedXmlOpen']} XML ({comparison['paired']} paired)")
+          print("- Release blockers: " + (", ".join(plan["blockers"]) or "none"))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ted-xml-audit
+          path: .ted-audit/*.json
+          include-hidden-files: true
+          retention-days: 7
+          if-no-files-found: error

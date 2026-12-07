@@ -354,17 +354,24 @@ Deno.test("receipt flag cannot overwrite staging when TED omits all receipt dead
 });
 
 Deno.test("read-only deployment cannot write staging without explicit permission", async () => {
-  const { handler, writes } = setup([{
-    notices: [notice("839785", ["2027-01-11T08:00:00Z"])],
-    totalNoticeCount: 1,
-  }], NOW, false, false);
+  const { handler, writes } = setup(
+    [{
+      notices: [notice("839785", ["2027-01-11T08:00:00Z"])],
+      totalNoticeCount: 1,
+    }],
+    NOW,
+    false,
+    false,
+  );
   const ordinary = await handler(request());
   equal(ordinary.status, 409);
   deepStrictEqual(writes, []);
-  const receiptDryRun = await handler(new Request(
-    "http://fixture.invalid/?dry_run=receipt",
-    { method: "POST", headers: { apikey: KEY } },
-  ));
+  const receiptDryRun = await handler(
+    new Request(
+      "http://fixture.invalid/?dry_run=receipt",
+      { method: "POST", headers: { apikey: KEY } },
+    ),
+  );
   equal(receiptDryRun.status, 200);
   deepStrictEqual(writes, []);
 });

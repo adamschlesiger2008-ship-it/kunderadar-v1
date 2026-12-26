@@ -1,0 +1,42 @@
+name: TED XML validation
+on:
+  push:
+    branches: [ted-xml-validation]
+  pull_request:
+    paths:
+      - 'tools/ted_xml/**'
+      - 'supabase/functions/ted-import/**'
+      - '.github/workflows/ted-xml-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ted-xml-validation-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tools/ted_xml -v
+  deno:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: supabase/functions/ted-import
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npx --yes --package=deno@2.9.6 deno fmt --check
+      - run: npx --yes --package=deno@2.9.6 deno check index.ts audit.ts batch.ts
+      - run: npx --yes --package=deno@2.9.6 deno test --allow-read=../../../tools/ted_xml/fixtures
+      - run: npx --yes --package=esbuild@0.27.3 esbuild index.ts --bundle --format=esm --platform=neutral --main-fields=main --legal-comments=inline --outfile="$RUNNER_TEMP/ted-import.js"

@@ -246,3 +246,43 @@ test("full private baseline: exact planned changes and full rollback", { skip: !
       "rows;", ops.length, "operations; rollback fingerprint identical");
   } finally { await db.close(); }
 });
+
+test("owner-authorized single-statement dry run, commit and exact recovery", { skip: !privateRoot }, async () => {
+  const root = resolve(privateRoot);
+  const baseline = JSON.parse(readFileSync(resolve(root, "staging.json"), "utf8"));
+  const report = JSON.parse(readFileSync(resolve(root, "final-report-supported.json"), "utf8"));
+  const seed = baseline.rows.map(row => ({ ...row, title: "local sentinel", publication_date: "2026-01-01",
+    source_url: "https://ted.europa.eu/da/notice/-/detail/" + row.publication_number, raw_notice: { sentinel: true } }));
+  const db = await setup(seed);
+  const generate = (hash, dryRun, afterHash = null) => {
+    const script = [
+      "import json,sys,hashlib",
+      "from prepare_authorized_staging import authorized_sql,undo_sql,envelope",
+      "x=json.load(sys.stdin)",
+      "p=envelope(x['report'],x['count'],x['fingerprint'])",
+      "d=hashlib.sha256(json.dumps(p,separators=(',',':'),ensure_ascii=False,allow_nan=False).encode()).hexdigest()",
+      "print(undo_sql(p,after_fingerprint=x['afterHash']) if x['afterHash'] else authorized_sql(p,dry_run=x['dryRun'],approval_digest=d),end='')",
+    ].join("\n");
+    const result = spawnSync("python3", ["-c", script], {
+      cwd: pythonDir, input: JSON.stringify({report,count:baseline.count,fingerprint:hash,dryRun,afterHash}),
+      encoding: "utf8", maxBuffer: 16*1024*1024,
+    });
+    assert.equal(result.status,0,result.stderr);
+    return result.stdout;
+  };
+  try {
+    const original = await fingerprint(db);
+    const dry = generate(original,true);
+    await assert.rejects(db.exec(dry), err => err.message.includes("KUNDERADAR_DRY_RUN_OK_542_ROLLED_BACK"));
+    assert.equal(await fingerprint(db),original);
+    await db.exec(generate(original,false)).catch(e => { throw Error("Commit test: " + e.message); });
+    const after = await fingerprint(db);
+    assert.notEqual(after,original);
+    assert.equal((await records(db)).length,1253);
+    await assert.rejects(db.exec(generate(original,false)), e => e.message.includes("baseline changed"));
+    await db.exec(generate(original,false,after)).catch(e => { throw Error("Recovery test: " + e.message); });
+    assert.equal(await fingerprint(db),original);
+    assert.equal((await records(db)).length,979);
+    console.log("Authorized mode: deliberate dry-run rollback; commit; repeat blocked; exact undo verified");
+  } finally { await db.close(); }
+});

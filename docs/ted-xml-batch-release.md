@@ -63,3 +63,21 @@ Planen bruger det eksisterende primærnøgleformat ved opdatering, også for ind
 2. Ved særskilt godkendelse skal den kommende udfører holde en transaktion og kontrollere det forventede før-billede, inklusive tidsstempler, review-status, frister og CPV. Kontrollér også normaliserede primærnøgler mod samtidige indsættelser. Rul hele transaktionen tilbage ved mismatch. Gem et adgangsbegrænset før- og efter-billede samt idempotens-ID. Denne batch producerer planen, og der er ingen databaseudfører eller aktiveret produktionsplan i ændringen. Et skift til samme stagingtabel kræver et aftalt overdragelsesvindue. V5 kan ellers genindsætte de gamle frister og nulstille review-status ved næste import. Hold den godkendte XML-synlighed isoleret fra v5, indtil overdragelsen er gennemført.
 3. En senere godkendt aktiv læsevej skal kræve medlemskab i den seneste godkendte snapshots synlighedsliste, fortsat `verified` og en fremtidig lotfrist ved selve opslaget. Efter `validUntil` (26 timer) må listen ikke bruges som aktivt feed. En historisk stagingrække bliver derved ikke aktiv alene på grund af en tidligere frist. Den nuværende webklient læser den statiske JSON-fil, så en overgang til listen kræver en særskilt klient-/feedændring.
 4. Afbryd en senere publicering ved afvigelser, og skift feltvisningen til den sidste fortsat gyldige, godkendte XML-liste. Gendan kun rækker, der matcher den fejlede kørsels forventede efter-billede. Fjern kun indsættelser fra den konkrete kørsel, hvis de stadig er uændrede. Hvis der ikke findes en gyldig liste, skal XML-visningen være tom indtil ny validering. Et produktionsskift af v5 kræver separat køreplan. [Tidligere rollback-plan](ted-production-release.md)
+
+## Afgrænset intern eForms-gennemgang (udviklingsgren)
+
+Batchrapporten adskiller `coverage.legacyManualReview` (XML med valideret
+legacy-identitet) fra `coverage.unresolvedXml` (manglende, ugyldig eller
+uafklaret XML). Publikationsår eller en fejltekst er ikke bevis for legacy.
+`eformsReview` er en intern gennemgangsliste; den indeholder kandidat-ID'er,
+når søgekohorterne, de moderne XML-filer, identiteter og geografien er
+tilstrækkeligt kontrolleret. Ingen kundepublicering følger af denne liste.
+En manuelt ekskluderet stagingrække indgår ikke i listen, hvis en baseline er
+tilgængelig. Uden baseline er listen kun en kandidatgennemgang.
+
+Ukendte XML-filer blokerer fortsat denne gennemgang, og bekræftet legacy
+blokerer fortsat den fulde skriveplan. `eformsReview.productionReady` er
+altid falsk. `writePlan.visibility` er tom, når den fulde plan er blokeret,
+selv hvis en eksisterende stagingrække er verificeret. En ny afgrænset
+produktionsbeslutning kræver en frisk måling, vurdering af rettelser på tværs
+af formater, en stagingbaseline og særskilt godkendelse af enhver skrivning.

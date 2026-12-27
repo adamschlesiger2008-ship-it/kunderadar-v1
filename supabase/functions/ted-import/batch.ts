@@ -144,6 +144,7 @@ export function buildBatch(
   notices: Map<string, TedXmlNotice>,
   unavailable: Record<string, string>,
   baseline?: Baseline,
+  confirmedLegacy: ReadonlySet<string> = new Set(),
 ) {
   const { sources, errors } = snapshotRows(snapshot);
   const existing = validateBaseline(baseline);
@@ -267,14 +268,28 @@ export function buildBatch(
     cohorts: sources.get(id)!.cohorts,
     reason: unavailable[id] ?? "missing XML",
   }));
-  const blockers = [
+  // Only XML with a validated legacy identity is eligible for manual review.
+  // An old publication date, download failure or parser error is not proof.
+  const legacyManualReview = missing.filter(({ id }) =>
+    confirmedLegacy.has(id)
+  );
+  const unresolvedXml = missing.filter(({ id }) => !confirmedLegacy.has(id));
+  const commonBlockers = [
     ...(errors.length ? ["incomplete search cohorts"] : []),
-    ...(missing.length ? ["unavailable or invalid XML"] : []),
     ...(duplicates.length ? ["duplicate XML identities"] : []),
-    ...(!baseline ? ["missing staging baseline"] : []),
     ...(geographyReview.some(({ lots }) => lots.some((lot) => lot.conflict))
       ? ["conflicting location needs review"]
       : []),
+  ];
+  const eformsReviewBlockers = [
+    ...commonBlockers,
+    ...(unresolvedXml.length ? ["unresolved XML"] : []),
+  ];
+  // The full write plan still requires all evidence, including legacy review.
+  const blockers = [
+    ...commonBlockers,
+    ...(missing.length ? ["unavailable or invalid XML"] : []),
+    ...(!baseline ? ["missing staging baseline"] : []),
   ];
   return {
     asOf: checkpoint,
@@ -282,6 +297,8 @@ export function buildBatch(
       expected: sources.size,
       parsed: sources.size - missing.length,
       missing,
+      legacyManualReview,
+      unresolvedXml,
       incompleteCohorts: errors,
     },
     comparison: {
@@ -307,15 +324,28 @@ export function buildBatch(
     geographyReview,
     suppressed,
     duplicates,
+    // This is an internal review list, not a publication or staging write plan.
+    eformsReview: {
+      readyForManualReview: eformsReviewBlockers.length === 0,
+      productionReady: false,
+      blockers: eformsReviewBlockers,
+      candidateIds: eformsReviewBlockers.length
+        ? []
+        : candidates.filter(({ id }) =>
+          existing.get(id)?.review_status !== "excluded"
+        ).map(({ id }) => id),
+    },
     writePlan: {
       applied: false,
       validUntil: new Date(now + 26 * 60 * 60 * 1000).toISOString(),
       releaseReady: blockers.length === 0,
       blockers,
       operations: baseline ? operations : [],
-      visibility: candidates.filter(({ id }) =>
-        existing.get(id)?.review_status === "verified"
-      ).map(({ id, deadlines }) => ({ id, deadlines })),
+      visibility: blockers.length
+        ? []
+        : candidates.filter(({ id }) =>
+          existing.get(id)?.review_status === "verified"
+        ).map(({ id, deadlines }) => ({ id, deadlines })),
     },
   };
 }
@@ -332,6 +362,7 @@ export async function readNotices(ids: Iterable<string>, directory: string) {
   let bytes = 0;
   const xmlHashes: Record<string, string> = {};
   const legacyDeadlines: Record<string, string> = {};
+  const confirmedLegacy = new Set<string>();
   for (const id of ids) {
     try {
       const raw = await Deno.readFile(directory + "/" + id + ".xml");
@@ -341,6 +372,7 @@ export async function readNotices(ids: Iterable<string>, directory: string) {
       if (/<(?:[\w.-]+:)?TED_EXPORT[\s>]/.test(document.slice(0, 4096))) {
         const deadline = legacyTenderDeadline(document, id);
         if (deadline) legacyDeadlines[id] = deadline;
+        confirmedLegacy.add(id);
         unavailable[id] = "legacy tender needs manual amendment review";
         continue;
       }
@@ -357,7 +389,14 @@ export async function readNotices(ids: Iterable<string>, directory: string) {
         : String(error);
     }
   }
-  return { notices, unavailable, bytes, legacyDeadlines, xmlHashes };
+  return {
+    notices,
+    unavailable,
+    bytes,
+    legacyDeadlines,
+    confirmedLegacy,
+    xmlHashes,
+  };
 }
 
 if (import.meta.main) {
@@ -369,15 +408,24 @@ if (import.meta.main) {
   const input = await Deno.readFile(snapshotPath);
   const snapshot: Snapshot = JSON.parse(new TextDecoder().decode(input));
   const { sources } = snapshotRows(snapshot);
-  const { notices, unavailable, bytes, legacyDeadlines, xmlHashes } =
-    await readNotices(
-      sources.keys(),
-      xmlDirectory,
-    );
+  const {
+    notices,
+    unavailable,
+    bytes,
+    legacyDeadlines,
+    confirmedLegacy,
+    xmlHashes,
+  } = await readNotices(sources.keys(), xmlDirectory);
   const baseline: Baseline | undefined = baselinePath
     ? JSON.parse(await Deno.readTextFile(baselinePath))
     : undefined;
-  const report = buildBatch(snapshot, notices, unavailable, baseline);
+  const report = buildBatch(
+    snapshot,
+    notices,
+    unavailable,
+    baseline,
+    confirmedLegacy,
+  );
   console.log(
     JSON.stringify(
       {

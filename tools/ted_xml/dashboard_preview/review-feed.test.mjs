@@ -1,0 +1,11 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {reviewItems,filterReview} from "./review-feed.mjs";
+const now=Date.parse("2026-12-27T12:00:00Z");
+const item={id:"ted-123-2026",publicationNumber:"123-2026",lotId:"LOT-0001",title:"Testopgave",description:"En test",category:"Byggeri og anlæg",issuer:"Testkommune",region:"Midtjylland",city:"Opgavested ikke nærmere angivet",publishedAt:"2026-12-20",deadline:"2026-12-27",deadlineAt:"2026-12-27T13:00:00Z",sourceName:"TED",sourceUrl:"https://ted.europa.eu/da/notice/-/detail/123-2026",isDemo:false,reviewStatus:"pending",mainCpv:"45000000",nuts:["DK041"]};
+const feed=()=>({mode:"internal-review",reviewStatus:"pending",asOf:"2026-12-27T11:00:00Z",validUntil:"2026-12-28T13:00:00Z",items:[{...item}]});
+test("existing dashboard contract and exact filters",()=>{const rows=reviewItems(feed(),now);assert.equal(rows.length,1);assert.equal(filterReview(rows,{region:"Midtjylland",search:"45000000"}).length,1);assert.equal(filterReview(rows,{region:"Sjælland"}).length,0)});
+test("removes closed lot at exact deadline, not at midnight",()=>{assert.equal(reviewItems(feed(),Date.parse(item.deadlineAt)).length,0)});
+test("denies expired or future snapshot",()=>{assert.throws(()=>reviewItems(feed(),Date.parse("2026-12-28T13:00:00Z")));assert.throws(()=>reviewItems(feed(),Date.parse("2026-12-27T10:00:00Z")))});
+test("denies public, verified, demo, duplicate and foreign links",()=>{for(const patch of [{reviewStatus:"verified"},{isDemo:true},{sourceUrl:"https://evil.example/123"},{nuts:["DK021"]},{deadline:"2026-12-28"}]){const f=feed();Object.assign(f.items[0],patch);assert.throws(()=>reviewItems(f,now))}const f=feed();f.items.push({...item});assert.throws(()=>reviewItems(f,now));f.mode="public";assert.throws(()=>reviewItems(f,now))});
+test("rejects normalized publication duplicate and impossible date",()=>{for(const patch of [{publicationNumber:"00123-2026",id:"ted-00123-2026"},{deadlineAt:"2026-02-31T13:00:00Z"}]){const f=feed();Object.assign(f.items[0],patch);assert.throws(()=>reviewItems(f,now))}});

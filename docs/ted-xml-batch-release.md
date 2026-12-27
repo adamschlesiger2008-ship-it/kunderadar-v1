@@ -141,3 +141,64 @@ Frigivelse er fortsat blokeret: 235 af de manglende ID'er ligger i den
 ældre udførelsesstedskohorte og 15 i den ældre ordregiverkohorte. De må
 ikke klassificeres som legacy alene ud fra dato. Interne kandidatoptællinger
 kan falde eller stige efter komplet rettelses- og XML-kontrol.
+
+## Fuld dækning og stagingvalidering, 27. december 2026
+
+Samme frosne snapshot blev genoptaget uden ny søgning. 14 ældre dagspakker
+gav 58 filer, den tidsbegrænsede direkte kørsel gav 45 filer før timeout,
+50 dagspakker gav 67 og 80 dagspakker gav de sidste 80. Alle de gennemførte
+pakkekørsler rapporterede nul pakkefejl. Cachen indeholder præcis de 1.352
+ønskede publikationsnøgler uden ekstra filer.
+
+Ti hentede 2017/2018-XML-filer anvendte historiske navnerum, som den
+hidtidige parser ikke kendte: `http://formex.publications.europa.eu/ted/schema/export/R2.0.9.S01.E01`
+og `ted/R2.0.9.S02/publication`. De er nu snævert accepteret for
+legacy-identitetskontrol efter match af det faktiske NO_DOC_OJS mod
+publikationsnummeret. Ukendt eller efterlignet navnerum afvises fortsat.
+De klassificeres ikke som eForms og indgår ikke som nye skriveoperationer.
+[Officielt TED-schemaarkiv](https://docs.ted.europa.eu/ODS/latest/reuse/ftp.html).
+
+| Slutkontrol | Resultat |
+| --- | ---: |
+| Hentede dokumenter | 1.352 / 1.352 |
+| eForms XML valideret | 1.269 |
+| Legacy-identitet valideret til manuel vurdering | 83 |
+| Uafklaret XML | 0 |
+| ACTIVE-kohorte, XML-dækning | 834 / 834 |
+| Aktiv kohorte, gammel API-frist | 117 |
+| Aktiv kohorte, XML-valideret frist | 350 |
+| Interne eForms-kandidater | 506 |
+| Separate ordregiverkandidater | 30 |
+| Afløste publikationer | 131 |
+| Stagingbaseline | 979, alle pending |
+| Bekræftet legacy i stagingbaseline | 0 |
+| Foreslåede indsættelser / opdateringer / fristsuppressioner | 274 / 230 / 38 |
+| SELECT-validerede forslag | 542 / 542 |
+| Dublerede normaliserede nøgler | 0 |
+| Anvendte operationer / kundesynlighed | 0 / 0 |
+
+Supabase-forbindelsen fungerede igen. Baseline blev hentet med kun de
+nødvendige stagingkolonner, pagineret og gemt lokalt med begrænsede
+filrettigheder. Før- og efterfingeraftryk af alle 979 komplette stagingrækker
+var identiske. Den foreløbige plan på 443 forslag bestod SELECT-validering;
+den endelige plan på 542 forslag bestod på samme måde. De ti nye
+legacy-klassifikationer ændrede ikke én eneste operation i den allerede
+SELECT-validerede plan. En global normaliseret dubletkontrol gav nul.
+
+`eformsReview.readyForManualReview=true` med 506 interne ID'er og ingen
+blokerende ukendte XML-filer. `eformsReview.productionReady=false`, og den
+fulde `writePlan.releaseReady=false` bevares, fordi de 83 legacy-dokumenters
+rettelseshistorik ikke er automatisk afstemt. Ingen legacy-ID'er findes i
+stagingbaseline, og ingen kunder får nye data ved denne læsetest.
+De 82 legacy-frister er udelukkende revisionsbeviser, ikke aktive matches.
+
+**Næste trin, endnu ikke godkendt til udførelse:** afgrænset eForms-only
+stagingplan med eksplicit legacy-undtagelse; gennemgå rettelser og
+skrivebeskyttelse, forbered en transaktion der afviser ændret baseline og
+bevarer review-status, og test tilbagerulning uden live-skrivning.
+Den aktuelle frosne skriveplan udløber 28. december kl. 14.45 dansk tid;
+før enhver eventuel skrivning skal en ny, aktuel baseline og ny
+validering foreligge. Daglig import, offentlig feed, kundedata,
+alarmer og betaling forbliver uændrede.
+
+Se også [skrivebeskyttet Supabase-kontrol](supabase-readonly-check-2026-12-27.md).

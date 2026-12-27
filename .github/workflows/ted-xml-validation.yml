@@ -56,3 +56,4 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm test
       - run: node --test ../dashboard_preview/review-feed.test.mjs
+      - run: node --test ../pilot_access/pilot-client.test.mjs ../pilot_access/pilot-policy.test.mjs

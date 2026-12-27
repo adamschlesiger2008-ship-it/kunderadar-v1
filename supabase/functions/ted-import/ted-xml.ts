@@ -335,11 +335,17 @@ export function legacyTenderDeadline(
 ): string | undefined {
   const root = parseTree(xml);
   const namespace = root.uri;
-  if (
-    root.local !== "TED_EXPORT" ||
-    !/^http:\/\/publications\.europa\.eu\/resource\/schema\/ted\/R2\.0\.\d+\/publication$/
-      .test(namespace)
-  ) throw new Error("Unsupported legacy XML format");
+  // These two historical namespaces occur in official 2017/2018 TED packs.
+  // They may contribute identity/deadline evidence for manual review only.
+  const legacyNamespace =
+    /^http:\/\/publications\.europa\.eu\/resource\/schema\/ted\/R2\.0\.\d+\/publication$/
+      .test(namespace) ||
+    namespace ===
+      "http://formex.publications.europa.eu/ted/schema/export/R2.0.9.S01.E01" ||
+    namespace === "ted/R2.0.9.S02/publication";
+  if (root.local !== "TED_EXPORT" || !legacyNamespace) {
+    throw new Error("Unsupported legacy XML format");
+  }
   const coded = find(root, [namespace, "CODED_DATA_SECTION"]);
   const reference = value(coded, [namespace, "NOTICE_DATA"], [
     namespace,

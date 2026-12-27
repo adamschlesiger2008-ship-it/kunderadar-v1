@@ -339,7 +339,7 @@ export function legacyTenderDeadline(
     root.local !== "TED_EXPORT" ||
     !/^http:\/\/publications\.europa\.eu\/resource\/schema\/ted\/R2\.0\.\d+\/publication$/
       .test(namespace)
-  ) return;
+  ) throw new Error("Unsupported legacy XML format");
   const coded = find(root, [namespace, "CODED_DATA_SECTION"]);
   const reference = value(coded, [namespace, "NOTICE_DATA"], [
     namespace,

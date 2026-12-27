@@ -198,3 +198,48 @@ Deno.test("ALL-only evidence can suppress an old identity but cannot make itself
   deepStrictEqual(report.suppressed, ["839785-2026"]);
   deepStrictEqual(report.candidates, []);
 });
+
+Deno.test("confirmed legacy is separate from eForms manual review, never a production release", async () => {
+  const notice = parseTedXml(await fixture("839785"));
+  const legacy = searchRow("53819", "2020-01-30");
+  legacy["publication-number"] = "53819-2020";
+  const baseline = { count: 1, rows: [existing("839785-2026")] };
+  const report = buildBatch(
+    snapshot([searchRow("839785")], [legacy]),
+    new Map([[notice.publication, notice]]),
+    { "53819-2020": "legacy tender needs manual amendment review" },
+    baseline,
+    new Set(["53819-2020"]),
+  );
+  equal(report.coverage.legacyManualReview.length, 1);
+  equal(report.coverage.unresolvedXml.length, 0);
+  equal(report.eformsReview.readyForManualReview, true);
+  deepStrictEqual(report.eformsReview.candidateIds, ["839785-2026"]);
+  equal(report.eformsReview.productionReady, false);
+  equal(report.writePlan.releaseReady, false);
+  deepStrictEqual(report.writePlan.visibility, []);
+});
+
+Deno.test("missing or unverified old XML still blocks the eForms review list", async () => {
+  const notice = parseTedXml(await fixture("839785"));
+  const legacy = searchRow("53819", "2020-01-30");
+  legacy["publication-number"] = "53819-2020";
+  const report = buildBatch(
+    snapshot([searchRow("839785")], [legacy]),
+    new Map([[notice.publication, notice]]),
+    { "53819-2020": "legacy tender needs manual amendment review" },
+    { count: 1, rows: [existing("839785-2026")] },
+  );
+  equal(report.coverage.legacyManualReview.length, 0);
+  equal(report.coverage.unresolvedXml.length, 1);
+  equal(report.eformsReview.readyForManualReview, false);
+  deepStrictEqual(report.eformsReview.candidateIds, []);
+  deepStrictEqual(report.writePlan.visibility, []);
+});
+
+Deno.test("unsupported legacy namespace cannot be considered confirmed", () => {
+  throws(
+    () => legacyTenderDeadline("<TED_EXPORT/>", "53819-2020"),
+    /Unsupported legacy XML format/,
+  );
+});

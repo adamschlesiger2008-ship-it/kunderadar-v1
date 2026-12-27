@@ -81,3 +81,63 @@ altid falsk. `writePlan.visibility` er tom, når den fulde plan er blokeret,
 selv hvis en eksisterende stagingrække er verificeret. En ny afgrænset
 produktionsbeslutning kræver en frisk måling, vurdering af rettelser på tværs
 af formater, en stagingbaseline og særskilt godkendelse af enhver skrivning.
+
+## Officielle TED-arkiver, kontrol 27. december 2026
+
+`tools/ted_xml/fetch_archives.py` planlægger pakkefiler ud fra det frosne
+søgesnapshot, den eksisterende XML-cache og officielle OJS-kalendere.
+Planlægning (standard) foretager ingen netværkskald. For afsluttede måneder
+med mindst 100 manglende ID'er vælges en månedspakke; ellers vælges en dagspakke
+ved mindst fem manglende ID'er på en kendt udgivelsesdato. Tærsklerne kan ændres.
+En ukendt udgivelsesdato bliver ikke gættet. `--execute` henter og udtrækker
+maksimalt det valgte antal pakker med to samtidige downloads, et loft på
+650 MB pr. pakke som standard og stop for nye downloads ved HTTP 429.
+Kun hele downloads med gzip-signatur flyttes til det endelige arkivnavn; den
+efterfølgende XML-audit kontrollerer dokumenternes identitet, format og frister.
+Et ødelagt eksisterende arkiv fjernes manuelt, før hentningen gentages.
+
+Eksempel (kør fra repositoryroden, i en lokal mappe uden produktionsnøgler):
+
+```sh
+mkdir -p ted-archives
+curl --fail --location --max-time 30 --max-filesize 1000000 \
+  https://ted.europa.eu/en/release-calendar/-/download/file/CSV/2026 \
+  -o ted-archives/release-2026.csv
+python3 tools/ted_xml/fetch_archives.py ted-checkpoint/search.json \
+  --xml-cache ted-cache --archives ted-archives \
+  --calendar ted-archives/release-2026.csv
+# Tilføj --execute efter gennemgang af planen.
+# Tilføj flere --calendar argumenter for de nødvendige år.
+# Hent resterende spredte ID'er i begrænsede batchkørsler med collect_snapshot.py.
+```
+
+[Officielle pakkelinks](https://docs.ted.europa.eu/ODS/latest/reuse/download-direct.html)
+· [Udgivelseskalender](https://docs.ted.europa.eu/ODS/latest/reuse/calendar.html)
+· [Fair usage](https://ted.europa.eu/en/news/fair-usage-policy-on-ted).
+
+Friskt snapshot 27. december kl. 12.45 dansk tid (UTC 11:45:28),
+SHA-256 `d9d016a71ea819946466cedfb73a6316dc32505cb2db925c84df236626720aa8`.
+Ni enkeltfiler var cachet fra den første stikprøve. Oktober og november
+gav 360 nye XML-filer hver; 23 dagspakker gav yderligere 372, og den sidste
+dagspakke (24. december) gav én. Ingen pakkefejl i den gennemførte
+23-pakkekørsel. Der blev ikke hentet produktionsbaseline eller skrevet til
+Supabase. Arkiver og XML-cache er lokale arbejdsdata og er ikke committed.
+
+| Kontrol | Resultat |
+| --- | ---: |
+| Unikke publikationer | 1.352 |
+| XML valideret | 1.102 |
+| Oprindelig ACTIVE-kohorte med XML | 834 af 834 |
+| Aktiv kohorte, gammel API-frist | 117 |
+| Aktiv kohorte, modtagelsesfelt | 368 |
+| Aktiv kohorte, XML-valideret frist | 350 |
+| Interne kandidater med dansk udførelsessted og fremtidig frist | 372 |
+| Separate ordregiverkandidater | 17 |
+| Afløste publikationer i det læste sæt | 110 |
+| Uafklarede XML-filer | 250 |
+| Skriveoperationer / foreslået kundesynlighed | 0 / 0 |
+
+Frigivelse er fortsat blokeret: 235 af de manglende ID'er ligger i den
+ældre udførelsesstedskohorte og 15 i den ældre ordregiverkohorte. De må
+ikke klassificeres som legacy alene ud fra dato. Interne kandidatoptællinger
+kan falde eller stige efter komplet rettelses- og XML-kontrol.

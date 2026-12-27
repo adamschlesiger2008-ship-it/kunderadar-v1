@@ -1,0 +1,1 @@
+{"name":"kunderadar-staging-rehearsal","private":true,"type":"module","scripts":{"test":"node --test staging.test.mjs"},"dependencies":{"@electric-sql/pglite":"0.6.4"}}

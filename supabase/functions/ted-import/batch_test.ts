@@ -243,3 +243,36 @@ Deno.test("unsupported legacy namespace cannot be considered confirmed", () => {
     /Unsupported legacy XML format/,
   );
 });
+
+Deno.test("historic TED S01 and S02 namespaces retain identity and manual deadline evidence", () => {
+  for (
+    const ns of [
+      "http://formex.publications.europa.eu/ted/schema/export/R2.0.9.S01.E01",
+      "ted/R2.0.9.S02/publication",
+    ]
+  ) {
+    const xml = '<TED_EXPORT xmlns="' + ns + '">' +
+      "<CODED_DATA_SECTION><NOTICE_DATA><NO_DOC_OJS>2017/S 094-184013</NO_DOC_OJS></NOTICE_DATA></CODED_DATA_SECTION>" +
+      "<FORM_SECTION><F02_2014><PROCEDURE><DATE_RECEIPT_TENDERS>2027-01-01</DATE_RECEIPT_TENDERS>" +
+      "<TIME_RECEIPT_TENDERS>12:00</TIME_RECEIPT_TENDERS></PROCEDURE></F02_2014></FORM_SECTION></TED_EXPORT>";
+    equal(
+      legacyTenderDeadline(xml, "184013-2017"),
+      "2027-01-01T11:00:00.000Z",
+    );
+    throws(
+      () => legacyTenderDeadline(xml, "184014-2017"),
+      /Legacy XML publication number mismatch/,
+    );
+  }
+});
+
+Deno.test("historic namespace lookalike is not trusted", () => {
+  throws(
+    () =>
+      legacyTenderDeadline(
+        '<TED_EXPORT xmlns="ted/R2.0.9.S02/publication/fake"/>',
+        "184013-2017",
+      ),
+    /Unsupported legacy XML format/,
+  );
+});

@@ -63,3 +63,142 @@ Planen bruger det eksisterende primærnøgleformat ved opdatering, også for ind
 2. Ved særskilt godkendelse skal den kommende udfører holde en transaktion og kontrollere det forventede før-billede, inklusive tidsstempler, review-status, frister og CPV. Kontrollér også normaliserede primærnøgler mod samtidige indsættelser. Rul hele transaktionen tilbage ved mismatch. Gem et adgangsbegrænset før- og efter-billede samt idempotens-ID. Denne batch producerer planen, og der er ingen databaseudfører eller aktiveret produktionsplan i ændringen. Et skift til samme stagingtabel kræver et aftalt overdragelsesvindue. V5 kan ellers genindsætte de gamle frister og nulstille review-status ved næste import. Hold den godkendte XML-synlighed isoleret fra v5, indtil overdragelsen er gennemført.
 3. En senere godkendt aktiv læsevej skal kræve medlemskab i den seneste godkendte snapshots synlighedsliste, fortsat `verified` og en fremtidig lotfrist ved selve opslaget. Efter `validUntil` (26 timer) må listen ikke bruges som aktivt feed. En historisk stagingrække bliver derved ikke aktiv alene på grund af en tidligere frist. Den nuværende webklient læser den statiske JSON-fil, så en overgang til listen kræver en særskilt klient-/feedændring.
 4. Afbryd en senere publicering ved afvigelser, og skift feltvisningen til den sidste fortsat gyldige, godkendte XML-liste. Gendan kun rækker, der matcher den fejlede kørsels forventede efter-billede. Fjern kun indsættelser fra den konkrete kørsel, hvis de stadig er uændrede. Hvis der ikke findes en gyldig liste, skal XML-visningen være tom indtil ny validering. Et produktionsskift af v5 kræver separat køreplan. [Tidligere rollback-plan](ted-production-release.md)
+
+## Afgrænset intern eForms-gennemgang (udviklingsgren)
+
+Batchrapporten adskiller `coverage.legacyManualReview` (XML med valideret
+legacy-identitet) fra `coverage.unresolvedXml` (manglende, ugyldig eller
+uafklaret XML). Publikationsår eller en fejltekst er ikke bevis for legacy.
+`eformsReview` er en intern gennemgangsliste; den indeholder kandidat-ID'er,
+når søgekohorterne, de moderne XML-filer, identiteter og geografien er
+tilstrækkeligt kontrolleret. Ingen kundepublicering følger af denne liste.
+En manuelt ekskluderet stagingrække indgår ikke i listen, hvis en baseline er
+tilgængelig. Uden baseline er listen kun en kandidatgennemgang.
+
+Ukendte XML-filer blokerer fortsat denne gennemgang, og bekræftet legacy
+blokerer fortsat den fulde skriveplan. `eformsReview.productionReady` er
+altid falsk. `writePlan.visibility` er tom, når den fulde plan er blokeret,
+selv hvis en eksisterende stagingrække er verificeret. En ny afgrænset
+produktionsbeslutning kræver en frisk måling, vurdering af rettelser på tværs
+af formater, en stagingbaseline og særskilt godkendelse af enhver skrivning.
+
+## Officielle TED-arkiver, kontrol 27. december 2026
+
+`tools/ted_xml/fetch_archives.py` planlægger pakkefiler ud fra det frosne
+søgesnapshot, den eksisterende XML-cache og officielle OJS-kalendere.
+Planlægning (standard) foretager ingen netværkskald. For afsluttede måneder
+med mindst 100 manglende ID'er vælges en månedspakke; ellers vælges en dagspakke
+ved mindst fem manglende ID'er på en kendt udgivelsesdato. Tærsklerne kan ændres.
+En ukendt udgivelsesdato bliver ikke gættet. `--execute` henter og udtrækker
+maksimalt det valgte antal pakker med to samtidige downloads, et loft på
+650 MB pr. pakke som standard og stop for nye downloads ved HTTP 429.
+Kun hele downloads med gzip-signatur flyttes til det endelige arkivnavn; den
+efterfølgende XML-audit kontrollerer dokumenternes identitet, format og frister.
+Et ødelagt eksisterende arkiv fjernes manuelt, før hentningen gentages.
+
+Eksempel (kør fra repositoryroden, i en lokal mappe uden produktionsnøgler):
+
+```sh
+mkdir -p ted-archives
+curl --fail --location --max-time 30 --max-filesize 1000000 \
+  https://ted.europa.eu/en/release-calendar/-/download/file/CSV/2026 \
+  -o ted-archives/release-2026.csv
+python3 tools/ted_xml/fetch_archives.py ted-checkpoint/search.json \
+  --xml-cache ted-cache --archives ted-archives \
+  --calendar ted-archives/release-2026.csv
+# Tilføj --execute efter gennemgang af planen.
+# Tilføj flere --calendar argumenter for de nødvendige år.
+# Hent resterende spredte ID'er i begrænsede batchkørsler med collect_snapshot.py.
+```
+
+[Officielle pakkelinks](https://docs.ted.europa.eu/ODS/latest/reuse/download-direct.html)
+· [Udgivelseskalender](https://docs.ted.europa.eu/ODS/latest/reuse/calendar.html)
+· [Fair usage](https://ted.europa.eu/en/news/fair-usage-policy-on-ted).
+
+Friskt snapshot 27. december kl. 12.45 dansk tid (UTC 11:45:28),
+SHA-256 `d9d016a71ea819946466cedfb73a6316dc32505cb2db925c84df236626720aa8`.
+Ni enkeltfiler var cachet fra den første stikprøve. Oktober og november
+gav 360 nye XML-filer hver; 23 dagspakker gav yderligere 372, og den sidste
+dagspakke (24. december) gav én. Ingen pakkefejl i den gennemførte
+23-pakkekørsel. Der blev ikke hentet produktionsbaseline eller skrevet til
+Supabase. Arkiver og XML-cache er lokale arbejdsdata og er ikke committed.
+
+| Kontrol | Resultat |
+| --- | ---: |
+| Unikke publikationer | 1.352 |
+| XML valideret | 1.102 |
+| Oprindelig ACTIVE-kohorte med XML | 834 af 834 |
+| Aktiv kohorte, gammel API-frist | 117 |
+| Aktiv kohorte, modtagelsesfelt | 368 |
+| Aktiv kohorte, XML-valideret frist | 350 |
+| Interne kandidater med dansk udførelsessted og fremtidig frist | 372 |
+| Separate ordregiverkandidater | 17 |
+| Afløste publikationer i det læste sæt | 110 |
+| Uafklarede XML-filer | 250 |
+| Skriveoperationer / foreslået kundesynlighed | 0 / 0 |
+
+Frigivelse er fortsat blokeret: 235 af de manglende ID'er ligger i den
+ældre udførelsesstedskohorte og 15 i den ældre ordregiverkohorte. De må
+ikke klassificeres som legacy alene ud fra dato. Interne kandidatoptællinger
+kan falde eller stige efter komplet rettelses- og XML-kontrol.
+
+## Fuld dækning og stagingvalidering, 27. december 2026
+
+Samme frosne snapshot blev genoptaget uden ny søgning. 14 ældre dagspakker
+gav 58 filer, den tidsbegrænsede direkte kørsel gav 45 filer før timeout,
+50 dagspakker gav 67 og 80 dagspakker gav de sidste 80. Alle de gennemførte
+pakkekørsler rapporterede nul pakkefejl. Cachen indeholder præcis de 1.352
+ønskede publikationsnøgler uden ekstra filer.
+
+Ti hentede 2017/2018-XML-filer anvendte historiske navnerum, som den
+hidtidige parser ikke kendte: `http://formex.publications.europa.eu/ted/schema/export/R2.0.9.S01.E01`
+og `ted/R2.0.9.S02/publication`. De er nu snævert accepteret for
+legacy-identitetskontrol efter match af det faktiske NO_DOC_OJS mod
+publikationsnummeret. Ukendt eller efterlignet navnerum afvises fortsat.
+De klassificeres ikke som eForms og indgår ikke som nye skriveoperationer.
+[Officielt TED-schemaarkiv](https://docs.ted.europa.eu/ODS/latest/reuse/ftp.html).
+
+| Slutkontrol | Resultat |
+| --- | ---: |
+| Hentede dokumenter | 1.352 / 1.352 |
+| eForms XML valideret | 1.269 |
+| Legacy-identitet valideret til manuel vurdering | 83 |
+| Uafklaret XML | 0 |
+| ACTIVE-kohorte, XML-dækning | 834 / 834 |
+| Aktiv kohorte, gammel API-frist | 117 |
+| Aktiv kohorte, XML-valideret frist | 350 |
+| Interne eForms-kandidater | 506 |
+| Separate ordregiverkandidater | 30 |
+| Afløste publikationer | 131 |
+| Stagingbaseline | 979, alle pending |
+| Bekræftet legacy i stagingbaseline | 0 |
+| Foreslåede indsættelser / opdateringer / fristsuppressioner | 274 / 230 / 38 |
+| SELECT-validerede forslag | 542 / 542 |
+| Dublerede normaliserede nøgler | 0 |
+| Anvendte operationer / kundesynlighed | 0 / 0 |
+
+Supabase-forbindelsen fungerede igen. Baseline blev hentet med kun de
+nødvendige stagingkolonner, pagineret og gemt lokalt med begrænsede
+filrettigheder. Før- og efterfingeraftryk af alle 979 komplette stagingrækker
+var identiske. Den foreløbige plan på 443 forslag bestod SELECT-validering;
+den endelige plan på 542 forslag bestod på samme måde. De ti nye
+legacy-klassifikationer ændrede ikke én eneste operation i den allerede
+SELECT-validerede plan. En global normaliseret dubletkontrol gav nul.
+
+`eformsReview.readyForManualReview=true` med 506 interne ID'er og ingen
+blokerende ukendte XML-filer. `eformsReview.productionReady=false`, og den
+fulde `writePlan.releaseReady=false` bevares, fordi de 83 legacy-dokumenters
+rettelseshistorik ikke er automatisk afstemt. Ingen legacy-ID'er findes i
+stagingbaseline, og ingen kunder får nye data ved denne læsetest.
+De 82 legacy-frister er udelukkende revisionsbeviser, ikke aktive matches.
+
+**Næste trin, endnu ikke godkendt til udførelse:** afgrænset eForms-only
+stagingplan med eksplicit legacy-undtagelse; gennemgå rettelser og
+skrivebeskyttelse, forbered en transaktion der afviser ændret baseline og
+bevarer review-status, og test tilbagerulning uden live-skrivning.
+Den aktuelle frosne skriveplan udløber 28. december kl. 14.45 dansk tid;
+før enhver eventuel skrivning skal en ny, aktuel baseline og ny
+validering foreligge. Daglig import, offentlig feed, kundedata,
+alarmer og betaling forbliver uændrede.
+
+Se også [skrivebeskyttet Supabase-kontrol](supabase-readonly-check-2026-12-27.md).

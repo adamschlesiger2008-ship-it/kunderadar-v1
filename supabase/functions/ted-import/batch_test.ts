@@ -198,3 +198,81 @@ Deno.test("ALL-only evidence can suppress an old identity but cannot make itself
   deepStrictEqual(report.suppressed, ["839785-2026"]);
   deepStrictEqual(report.candidates, []);
 });
+
+Deno.test("confirmed legacy is separate from eForms manual review, never a production release", async () => {
+  const notice = parseTedXml(await fixture("839785"));
+  const legacy = searchRow("53819", "2020-01-30");
+  legacy["publication-number"] = "53819-2020";
+  const baseline = { count: 1, rows: [existing("839785-2026")] };
+  const report = buildBatch(
+    snapshot([searchRow("839785")], [legacy]),
+    new Map([[notice.publication, notice]]),
+    { "53819-2020": "legacy tender needs manual amendment review" },
+    baseline,
+    new Set(["53819-2020"]),
+  );
+  equal(report.coverage.legacyManualReview.length, 1);
+  equal(report.coverage.unresolvedXml.length, 0);
+  equal(report.eformsReview.readyForManualReview, true);
+  deepStrictEqual(report.eformsReview.candidateIds, ["839785-2026"]);
+  equal(report.eformsReview.productionReady, false);
+  equal(report.writePlan.releaseReady, false);
+  deepStrictEqual(report.writePlan.visibility, []);
+});
+
+Deno.test("missing or unverified old XML still blocks the eForms review list", async () => {
+  const notice = parseTedXml(await fixture("839785"));
+  const legacy = searchRow("53819", "2020-01-30");
+  legacy["publication-number"] = "53819-2020";
+  const report = buildBatch(
+    snapshot([searchRow("839785")], [legacy]),
+    new Map([[notice.publication, notice]]),
+    { "53819-2020": "legacy tender needs manual amendment review" },
+    { count: 1, rows: [existing("839785-2026")] },
+  );
+  equal(report.coverage.legacyManualReview.length, 0);
+  equal(report.coverage.unresolvedXml.length, 1);
+  equal(report.eformsReview.readyForManualReview, false);
+  deepStrictEqual(report.eformsReview.candidateIds, []);
+  deepStrictEqual(report.writePlan.visibility, []);
+});
+
+Deno.test("unsupported legacy namespace cannot be considered confirmed", () => {
+  throws(
+    () => legacyTenderDeadline("<TED_EXPORT/>", "53819-2020"),
+    /Unsupported legacy XML format/,
+  );
+});
+
+Deno.test("historic TED S01 and S02 namespaces retain identity and manual deadline evidence", () => {
+  for (
+    const ns of [
+      "http://formex.publications.europa.eu/ted/schema/export/R2.0.9.S01.E01",
+      "ted/R2.0.9.S02/publication",
+    ]
+  ) {
+    const xml = '<TED_EXPORT xmlns="' + ns + '">' +
+      "<CODED_DATA_SECTION><NOTICE_DATA><NO_DOC_OJS>2017/S 094-184013</NO_DOC_OJS></NOTICE_DATA></CODED_DATA_SECTION>" +
+      "<FORM_SECTION><F02_2014><PROCEDURE><DATE_RECEIPT_TENDERS>2027-01-01</DATE_RECEIPT_TENDERS>" +
+      "<TIME_RECEIPT_TENDERS>12:00</TIME_RECEIPT_TENDERS></PROCEDURE></F02_2014></FORM_SECTION></TED_EXPORT>";
+    equal(
+      legacyTenderDeadline(xml, "184013-2017"),
+      "2027-01-01T11:00:00.000Z",
+    );
+    throws(
+      () => legacyTenderDeadline(xml, "184014-2017"),
+      /Legacy XML publication number mismatch/,
+    );
+  }
+});
+
+Deno.test("historic namespace lookalike is not trusted", () => {
+  throws(
+    () =>
+      legacyTenderDeadline(
+        '<TED_EXPORT xmlns="ted/R2.0.9.S02/publication/fake"/>',
+        "184013-2017",
+      ),
+    /Unsupported legacy XML format/,
+  );
+});

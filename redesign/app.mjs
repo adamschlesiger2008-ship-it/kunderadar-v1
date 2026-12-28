@@ -143,7 +143,7 @@ function dashboard(){return `<div class="content">
  <h2>Nye forretningsmuligheder</h2><article class="card"><h3>Renovering af badeværelse</h3><small>Privat opgave · Holstebro · Eksempel</small><strong>60.000–100.000 kr.</strong></article>
  ${link('Se alle opgaver','find-udbud','full')}
  <div class="card"><div class="row"><h3>Dit abonnement</h3><span class="pill">Prøveperiode · Eksempel</span></div><p>11 dage tilbage</p>${link('Administrer abonnement','priser','button-outline full')}</div>
- <div class="notice">Dette dashboard bruger kun fiktive tal. Din eksisterende konto er separat. Ingen rigtige data eller betalinger er forbundet til eksempeldashboardet.</div>
+ <div class="notice">Dette dashboard bruger kun fiktive tal. Din eksisterende konto er separat og er tilknyttet den eksisterende database. Undlad at oprette rigtige kundeopgaver under designafprøvning. Ingen rigtige data eller betalinger er forbundet til eksempeldashboardet.</div>
  <a class="button button-outline full" href="../konto.html">Åbn eksisterende kontoside</a>
  </div>`}
 const titles={forside:'KundeRadar – Find den rette virksomhed','find-virksomhed':'Find virksomhed | KundeRadar',virksomhed:'Virksomhedsprofil | KundeRadar','opret-opgave':'Opret opgave | KundeRadar','find-udbud':'Find udbud | KundeRadar',priser:'Priser | KundeRadar',dashboard:'Mit dashboard | KundeRadar'};

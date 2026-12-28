@@ -66,3 +66,13 @@ eller geografi optræder på virkelige profiler, medmindre virksomheden oplyser
 den. Et prisestimat er ikke et tilbud. Et Trustpilot-link er ikke en
 verificeret bedømmelse. Der er endnu ingen beregnet afstand. Virksomhedernes
 redigering af disse felter skal kobles til kontosiden efter bekræftet migration.
+
+## Rigtigt virksomhedsoverblik (forberedt, endnu ikke tilsluttet)
+Forslag 003 giver en eksisterende autentificeret virksomhed præcis sin egen
+profilstatus, udløbsdato og antal åbne, samtykkede kundeopgaver i egen branche
+på landsplan. Inaktive/ikke-godkendte virksomheder får 0 opgaver, privatpersoner
+får ingen virksomhedsdata, og anonyme kan ikke kalde funktionen. Der returneres
+ingen kunde-ID'er eller kontaktoplysninger via dashboard. Profilvisninger,
+henvendelser og bedømmelser er stadig uindførte og forbliver ukendte i adapteren.
+SDK-adapteren tager en autentificeret klient fra det eksisterende konto-flow;
+den læser ikke selv tokens og er ikke aktiv i nuværende designpreview.

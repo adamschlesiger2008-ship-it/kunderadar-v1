@@ -32,7 +32,7 @@ jobs:
         run: |
           node --check redesign/app.mjs
           node --check redesign/model.mjs
-          node --test tests/redesign/model.test.mjs
+          node --test tests/redesign/*.test.mjs
           node scripts/build-pages.mjs
       - name: Browser tool (test only)
         run: |

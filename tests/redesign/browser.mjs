@@ -17,7 +17,8 @@ try{
    await page.goto(base+'#'+path);
    await page.getByRole('heading',{name:heading,exact:true}).waitFor();
    await page.locator('main').evaluate(el=>Promise.all([...el.querySelectorAll('img')].map(i=>i.decode())));
-   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,width+' overflow on '+path);
+   const overflow=await page.evaluate(()=>({width:innerWidth,scrollWidth:document.documentElement.scrollWidth,elements:[...document.querySelectorAll('body *')].map(el=>({tag:el.tagName,cls:typeof el.className==='string'?el.className:'',right:el.getBoundingClientRect().right,left:el.getBoundingClientRect().left})).filter(x=>x.right>innerWidth+1||x.left < -1).slice(0,20)}));
+   assert.ok(overflow.scrollWidth<=overflow.width,width+' overflow on '+path+': '+JSON.stringify(overflow));
    assert.ok(await page.locator('main h1').count()===1);
    if([1440,390].includes(width))await page.screenshot({path:'kr-screens/'+width+'-'+path.replace('/','-')+'.png',fullPage:true});
   }

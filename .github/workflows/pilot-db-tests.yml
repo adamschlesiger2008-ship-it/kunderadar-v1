@@ -1,0 +1,50 @@
+name: KundeRadar isolated pilot database validation
+on:
+  push:
+    branches: [kunderadar-redesign-v1]
+    paths:
+      - "db/proposed/**"
+      - "tests/pilot-db/**"
+      - ".github/workflows/pilot-db-tests.yml"
+  pull_request:
+    paths:
+      - "db/proposed/**"
+      - "tests/pilot-db/**"
+      - ".github/workflows/pilot-db-tests.yml"
+permissions:
+  contents: read
+jobs:
+  isolated-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      # No Supabase credentials; disposable local test database and synthetic data.
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: pilot_test
+          POSTGRES_PASSWORD: local_fixture_only
+          POSTGRES_DB: kunderadar_fixture
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U pilot_test -d kunderadar_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run atomic publication and RLS fixture tests
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGUSER: pilot_test
+          PGPASSWORD: local_fixture_only
+          PGDATABASE: kunderadar_fixture
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -f tests/pilot-db/fixture.sql \
+            -f db/proposed/001_atomic_job_publish.sql \
+            -f tests/pilot-db/job_publish.sql

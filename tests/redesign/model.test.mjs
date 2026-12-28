@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_FILTERS,DEMO_FIRMS,filterFirms,normalizePublicListing,fetchPublicDirectory,publicDirectoryUrl,escapeHTML,safeWebsite,safeMail,safeTel,validateDraft,routeFromHash} from '../../redesign/model.mjs';
+import {DEFAULT_FILTERS,DEMO_FIRMS,filterFirms,normalizePublicListing,fetchPublicDirectory,publicDirectoryUrl,escapeHTML,safeWebsite,safeReviewLink,safeMail,safeTel,validateDraft,routeFromHash} from '../../redesign/model.mjs';
 test('reference search, rating and price order',()=>{
  assert.deepEqual(filterFirms(DEMO_FIRMS,DEFAULT_FILTERS).map(f=>f.id),['vestjysk','midtjysk','holstebro']);
  assert.deepEqual(filterFirms(DEMO_FIRMS,{...DEFAULT_FILTERS,sort:'Laveste pris',budget:'Under 500 kr.'}).map(f=>f.id),['holstebro','vestjysk']);
@@ -40,4 +40,20 @@ test('job draft validation and route parsing',()=>{
  assert.deepEqual(routeFromHash('#virksomhed/vestjysk'),{page:'virksomhed',id:'vestjysk'});
  assert.deepEqual(routeFromHash('#virksomhed/%ZZ'),{page:'find-virksomhed'});
  assert.deepEqual(routeFromHash('#unknown'),{page:'forside'});
+});
+
+test('enriched directory supports owner-supplied price, postal code and review link without fabricating a score',async()=>{
+ const actual={...sample,postal_code:'7500',hourly_price_dkk_incl_vat:480,price_note:'Vejledende pris',review_profile_url:'https://dk.trustpilot.com/review/example.invalid'};
+ const result=await fetchPublicDirectory('https://tsajidpnipailnehjtsv.supabase.co','sb_publishable_fake',{now,enriched:true,fetcher:async(url,params)=>{
+  const u=new URL(url);assert.equal(u.pathname,'/rest/v1/kr_directory_v1');
+  for(const key of ['postal_code','hourly_price_dkk_incl_vat','price_note','review_profile_url'])assert.ok(u.searchParams.get('select').includes(key));
+  assert.equal(u.searchParams.get('select').includes('user_id'),false);assert.equal(params.method,'GET');
+  return {ok:true,json:async()=>[actual]};
+ }});
+ const f=result.firms[0];assert.equal(f.price,480);assert.equal(f.postal,'7500');assert.equal(f.rating,null);assert.equal(f.dist,null);
+ assert.equal(f.reviewLink,'https://dk.trustpilot.com/review/example.invalid');
+ assert.equal(filterFirms([f],{...DEFAULT_FILTERS,branch:'Mekaniker',area:'7500',budget:'Under 500 kr.'}).length,1);
+ for(const bad of ['https://trustpilot.com.attacker.invalid/review/example.invalid','http://dk.trustpilot.com/review/example.invalid','https://dk.trustpilot.com/review/example.invalid?tracking=x','https://user@trustpilot.com/review/example.invalid'])assert.equal(safeReviewLink(bad),null);
+ const invalid=normalizePublicListing({...sample,postal_code:'abc',hourly_price_dkk_incl_vat:-1,review_profile_url:'javascript:alert(1)'},+now);
+ assert.equal(invalid.price,null);assert.equal(invalid.postal,null);assert.equal(invalid.reviewLink,null);
 });

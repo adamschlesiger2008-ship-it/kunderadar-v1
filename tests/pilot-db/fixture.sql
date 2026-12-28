@@ -16,7 +16,18 @@ create table public.kr_service_listings (
   id uuid primary key default gen_random_uuid(),
   user_id uuid unique not null references public.kr_profiles,
   approved boolean not null default false,
-  subscription_until timestamptz
+  subscription_until timestamptz,
+  company_name text not null default 'Fictional company',
+  industry text not null default 'Tømrer',
+  work_type text not null default 'Synthetic work',
+  description text not null default '',
+  city text not null default 'Testby',
+  region text not null default 'Testregion',
+  contact_email text not null default 'pilot@example.invalid',
+  phone text not null default '11111111',
+  website text not null default '',
+  cvr text not null default '00000000',
+  created_at timestamptz not null default now()
 );
 create table public.kr_jobs (
   id uuid primary key default gen_random_uuid(),
@@ -45,6 +56,10 @@ alter table public.kr_job_contacts enable row level security;
 grant usage on schema public to anon, authenticated;
 grant select on public.kr_profiles to authenticated;
 grant select on public.kr_service_listings to authenticated, anon;
+grant update(company_name,industry,work_type,description,city,region,contact_email,phone,website,cvr)
+  on public.kr_service_listings to authenticated;
+grant insert(user_id,company_name,industry,work_type,description,city,region,contact_email,phone,website,cvr)
+  on public.kr_service_listings to authenticated;
 grant select(id,customer_id,title,description,city,industry,status,
              share_phone_with_verified_companies,created_at,work_type)
   on public.kr_jobs to authenticated;
@@ -55,6 +70,8 @@ create policy profile_read_own on public.kr_profiles for select to authenticated
   using (user_id = auth.uid());
 create policy listing_owner_read on public.kr_service_listings for select to authenticated
   using (user_id = auth.uid());
+create policy listing_owner_update on public.kr_service_listings for update to authenticated
+  using (user_id=auth.uid()) with check (user_id=auth.uid());
 create policy listing_public_active on public.kr_service_listings for select to anon,authenticated
   using (approved and subscription_until > now());
 

@@ -47,4 +47,6 @@ jobs:
           set -euo pipefail
           psql -v ON_ERROR_STOP=1 -f tests/pilot-db/fixture.sql \
             -f db/proposed/001_atomic_job_publish.sql \
-            -f tests/pilot-db/job_publish.sql
+            -f tests/pilot-db/job_publish.sql \
+            -f db/proposed/002_directory_enrichment.sql \
+            -f tests/pilot-db/directory.sql

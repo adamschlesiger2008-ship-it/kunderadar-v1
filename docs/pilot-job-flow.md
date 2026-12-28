@@ -44,3 +44,25 @@ Status: **forslag i redesign-branchen, ikke installeret i Supabase**.
 - Priser: 299 kr./md. ekskl. moms i pilot; checkout senere i Stripe test mode.
 - TED: data fra godkendt, frisk pipeline; kun aktive virksomheders adgang.
 - Før offentliggørelse: ejer godkender visuelt, sikkerhedstests, build og rollback.
+
+## Virksomhedssøgning og introduktionsperiode
+Den eksisterende database har allerede en server-side 14-dages prøveperiode,
+som startes ved godkendelse af en virksomhedsprofil. Den har privat historik
+pr. CVR, og en virksomhed kan ikke selv ændre sin godkendelse eller udløbsdato.
+Identitetsændringer (CVR/navn) nulstiller eksisterende godkendelse; gennemgå
+brugere i testmiljø, og integrér ikke betaling før omgodkendelse og
+abonnementsfornyelse er testet. CVR-verifikation udføres i starten manuelt.
+
+Det separate forslag 002 tilføjer valgfrit postnummer, vejledende timepris inkl.
+moms, prisnote og et virksomhedsoplyst link til Trustpilot. Ingen score eller
+anmeldelser kopieres. Den nye offentlige projektion med RLS udelader ejer-ID,
+og anonym direkte læseadgang til ejer-ID/CVR fjernes, mens den gamle
+katalogforespørgsel stadig kan bruges. Autentificerede ejerflows bevares;
+en fuld opdeling af deres tabeladgang er et senere sikkerhedsarbejde.
+
+Frontend er forberedt til projektionen, men ENRICHED_DIRECTORY_ENABLED er
+fortsat false: aktivér først efter en rigtig testmigration. Ingen ny pris
+eller geografi optræder på virkelige profiler, medmindre virksomheden oplyser
+den. Et prisestimat er ikke et tilbud. Et Trustpilot-link er ikke en
+verificeret bedømmelse. Der er endnu ingen beregnet afstand. Virksomhedernes
+redigering af disse felter skal kobles til kontosiden efter bekræftet migration.

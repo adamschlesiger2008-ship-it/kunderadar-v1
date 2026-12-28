@@ -1,5 +1,7 @@
 import {BRANCHES,FEATURED,BUDGETS,SORTS,DEFAULT_FILTERS,DEMO_FIRMS,escapeHTML as e,filterFirms,fullNumber,safeWebsite,safeMail,safeTel,fetchPublicDirectory,validateDraft,routeFromHash} from './model.mjs';
 const main=document.getElementById('main-content');
+// Enable only on a verified database with proposed directory migration installed.
+const ENRICHED_DIRECTORY_ENABLED=false;
 const shapes={
  radar:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12 20 4M12 3v2M3 12h2"/><circle cx="12" cy="12" r="1"/>',
  hammer:'<path d="m15 12-8.5 8.5-3-3L12 9m2-5 2-2 6 6-2 2-2-2-3 3-5-5 3-3z"/>',
@@ -65,12 +67,12 @@ function search(){return `<div class="content">
  <div class="company-list" id="company-list"></div>
  </div>`}
 function card(f){
- const meta=f.demo?`${e(f.branch)} · ${f.dist} km væk`:[f.branch,f.city,f.region].filter(Boolean).map(e).join(' · ');
+ const meta=f.demo?`${e(f.branch)} · ${f.dist} km væk`:[f.branch,[f.postal,f.city].filter(Boolean).join(' '),f.region].filter(Boolean).map(e).join(' · ');
  return `<article class="card">
   <div class="firm-top"><span class="icon-tile">${icon(categoryIcons[f.branch]||'building')}</span><div class="firm-info"><h3>${e(f.name)}</h3><p class="firm-meta">${meta}</p>${f.demo?`<div class="rating"><span class="stars" aria-hidden="true">★★★★★</span><strong aria-label="Bedømmelse ${e(f.rating)} af 5">${fullNumber(f.rating)}</strong><small>(${f.reviews} anmeldelser)</small></div>`:'<small>Ingen anmeldelsesdata endnu</small>'}</div></div>
   ${f.demo?`<span class="verification">${icon('shield')} CVR-verificeret · Eksempel</span>`:'<span class="verification">Godkendt virksomhedsprofil</span>'}
   <p class="firm-body">${e(f.special||f.description||'Ingen beskrivelse tilgængelig.')}</p>
-  <div class="firm-bottom"><div class="price"><small>${f.demo?'Vejledende timepris inkl. moms':'Timepris'}</small><strong>${f.demo?fullNumber(f.price)+' kr.':'Kontakt for pris'}</strong></div>${link('Se profil','virksomhed/'+encodeURIComponent(f.id))}</div>
+  <div class="firm-bottom"><div class="price"><small>${Number.isFinite(f.price)?'Vejledende timepris inkl. moms':'Timepris'}</small><strong>${Number.isFinite(f.price)?fullNumber(f.price)+' kr.':'Kontakt for pris'}</strong></div>${link('Se profil','virksomhed/'+encodeURIComponent(f.id))}</div>
  </article>`;
 }
 function updateSearch(){
@@ -78,7 +80,7 @@ function updateSearch(){
  if(state.mode==='live'&&state.liveStatus==='loading'){status.textContent='Henter rigtige virksomhedsprofiler…';list.innerHTML='';return}
  if(state.mode==='live'&&state.liveStatus==='error'){status.textContent='Kunne ikke hente rigtige virksomheder. Ingen eksempeldata vises som erstatning.';list.innerHTML='<div class="card empty">'+icon('search')+'<h3>Forbindelsen kunne ikke etableres</h3><button class="button button-outline" data-retry type="button">Prøv igen</button></div>';return}
  const items=filterFirms(selectedFirms(),state.filters);
- status.textContent=state.mode==='demo'?items.length+' fiktive eksempelvirksomheder · priser og anmeldelser er demonstration.':items.length+' godkendte virksomheder matcher.'+(state.limited?' Visningen er begrænset til de første 500.':'')+' Pris-, afstands- og anmeldelsesdata er endnu ikke tilgængelige.';
+ status.textContent=state.mode==='demo'?items.length+' fiktive eksempelvirksomheder · priser og anmeldelser er demonstration.':items.length+' godkendte virksomheder matcher.'+(state.limited?' Visningen er begrænset til de første 500.':'')+(ENRICHED_DIRECTORY_ENABLED?' Oplyste priser er vejledende; ingen afstands- eller anmeldelsestal endnu.':' Pris-, afstands- og anmeldelsesdata er endnu ikke tilgængelige.');
  list.innerHTML=items.map(card).join('')||`<div class="card empty">${icon('search')}<h3>Ingen virksomheder matcher</h3><p>${state.mode==='demo'?'Prøv en anden branche eller søg i hele Danmark.':'Ingen aktive, godkendte virksomheder matcher endnu. Prøv en bredere søgning.'}</p><button class="button button-outline" data-reset type="button">Nulstil filtre</button></div>`;
 }
 async function loadLive(){
@@ -88,7 +90,7 @@ async function loadLive(){
  try{
   const {SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY}=await import('../auth-config.js');
   if(ticket!==state.request||state.mode!=='live')return;
-  const result=await fetchPublicDirectory(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{signal:controller.signal});
+  const result=await fetchPublicDirectory(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{signal:controller.signal,enriched:ENRICHED_DIRECTORY_ENABLED});
   if(ticket!==state.request||state.mode!=='live')return;
   state.live=result.firms;state.limited=result.limited;state.liveStatus='ready';updateSearch();
  }catch(error){if(ticket!==state.request||state.mode!=='live')return;state.live=[];state.liveStatus='error';updateSearch()}
@@ -97,13 +99,13 @@ function backToSearch(){return link(icon('back')+' Tilbage til søgeresultater',
 function profile(id){
  const f=selectedFirms().find(x=>x.id===id);
  if(!f)return `<div class="content">${backToSearch()}<div class="card empty"><h2>Virksomhedsprofilen er ikke tilgængelig</h2><p>Åbn virksomhedssøgningen for at finde en aktuel profil.</p></div></div>`;
- const contact=[['Ring til virksomheden',safeTel(f.phone)],['Send e-mail',safeMail(f.email)],['Besøg hjemmeside',safeWebsite(f.website)]].filter(x=>x[1]).map(([t,u])=>`<a class="button button-outline" href="${e(u)}"${u.startsWith('https:')?' target="_blank" rel="noopener noreferrer"':''}>${t}</a>`).join('');
+ const contact=[['Ring til virksomheden',safeTel(f.phone)],['Send e-mail',safeMail(f.email)],['Besøg hjemmeside',safeWebsite(f.website)],['Se anmeldelser på Trustpilot (virksomhedens link)',f.reviewLink]].filter(x=>x[1]).map(([t,u])=>`<a class="button button-outline" href="${e(u)}"${u.startsWith('https:')?' target="_blank" rel="noopener noreferrer"':''}>${t}</a>`).join('');
  return `<div class="content">
  ${backToSearch()}
  ${f.demo?'<img class="profile-picture" src="./assets/house-terrace.webp" width="1440" height="810" alt="Eksempel på træterrasse ved moderne bolig"><small class="profile-picture-note">Illustrationsfoto, ikke virksomhedens udførte arbejde.</small>':''}
  <div class="section-heading"><h1>${e(f.name)}</h1>${f.demo?`<div class="rating"><span class="stars" aria-hidden="true">★★★★★</span><strong>${fullNumber(f.rating)}</strong><small>${f.reviews} anmeldelser · Fiktive</small></div><span class="verification">${icon('shield')} CVR-verificeret (eksempel)</span>`:'<small>Godkendt virksomhedsprofil · Ingen anmeldelsesdata endnu</small>'}</div>
  <p>${e(f.description||'Virksomheden har endnu ikke tilføjet en beskrivelse.')}</p><div class="rule"></div>
- <div class="profile-block"><h2>Specialer</h2><p>${e(f.special||'Ikke angivet')}</p><h2>Vejledende timepris</h2><div class="price"><strong>${f.demo?fullNumber(f.price)+' kr.':'Kontakt for pris'}</strong><small>${f.demo?'Inkl. moms. Endelig pris aftales med virksomheden.':'Virksomheden har ikke oplyst en timepris.'}</small></div></div>
+ <div class="profile-block"><h2>Specialer</h2><p>${e(f.special||'Ikke angivet')}</p><h2>Vejledende timepris</h2><div class="price"><strong>${Number.isFinite(f.price)?fullNumber(f.price)+' kr.':'Kontakt for pris'}</strong><small>${Number.isFinite(f.price)?(f.demo?'Inkl. moms. Endelig pris aftales med virksomheden.':'Inkl. moms. Vejledende pris oplyst af virksomheden. '+e(f.priceNote||'')):'Virksomheden har ikke oplyst en timepris.'}</small></div></div>
  ${f.demo?`<button class="button full" data-offer="${e(f.id)}" type="button">Anmod om et tilbud</button>`:`<div class="profile-contact">${contact||'<p>Ingen offentlige kontaktoplysninger er tilgængelige.</p>'}</div>`}
  </div>`;
 }

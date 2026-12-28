@@ -43,10 +43,16 @@ export function normalizePublicListing(row, now=Date.now()){
   const text=(x)=>typeof x==='string'?x.trim():'';
   return {id:row.id,name:text(row.company_name),branch:formatBranch(row.industry),city:text(row.city),region:text(row.region),
     special:text(row.work_type),description:text(row.description),phone:text(row.phone),email:text(row.contact_email),website:text(row.website),
-    postal:null,dist:null,rating:null,reviews:null,price:null,demo:false,expiresAt:Date.parse(row.subscription_until)};
+    postal:/^\d{4}$/.test(text(row.postal_code))?text(row.postal_code):null,dist:null,rating:null,reviews:null,
+    price:Number.isInteger(row.hourly_price_dkk_incl_vat)&&row.hourly_price_dkk_incl_vat>=1&&row.hourly_price_dkk_incl_vat<=100000?row.hourly_price_dkk_incl_vat:null,
+    priceNote:text(row.price_note).slice(0,200),reviewLink:safeReviewLink(row.review_profile_url),demo:false,expiresAt:Date.parse(row.subscription_until)};
 }
 export function safeWebsite(value){
   try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password?u.href:null}catch{return null}
+}
+export function safeReviewLink(value){
+  if(typeof value!=='string'||value.length>300||!/^https:\/\/(?:dk\.|www\.)?trustpilot\.com\/review\/[a-zA-Z0-9.-]+$/.test(value))return null;
+  return safeWebsite(value);
 }
 export function safeMail(value){
   return /^[^\s@<>?&#]+@[^\s@<>?&#]+\.[^\s@<>?&#]+$/.test(value||'')?'mailto:'+value:null;
@@ -56,15 +62,16 @@ export function safeTel(value){
   return /^\+?\d{5,17}$/.test(n)?'tel:'+n:null;
 }
 export function fullNumber(n){return Number(n).toLocaleString('da-DK')}
-export function publicDirectoryUrl(base,now=new Date()){
+export function publicDirectoryUrl(base,now=new Date(),enriched=false){
   if(base!=='https://tsajidpnipailnehjtsv.supabase.co')throw new Error('Ukendt databasetilknytning');
-  const url=new URL('/rest/v1/kr_service_listings',base);
-  url.search=new URLSearchParams({select:'id,company_name,industry,work_type,description,city,region,contact_email,phone,website,approved,subscription_until',approved:'eq.true',subscription_until:'gt.'+now.toISOString(),order:'company_name.asc,id.asc',limit:'500'});
+  const url=new URL(enriched?'/rest/v1/kr_directory_v1':'/rest/v1/kr_service_listings',base);
+  const fields='id,company_name,industry,work_type,description,city,region,contact_email,phone,website,approved,subscription_until'+(enriched?',postal_code,hourly_price_dkk_incl_vat,price_note,review_profile_url':'');
+  url.search=new URLSearchParams({select:fields,approved:'eq.true',subscription_until:'gt.'+now.toISOString(),order:'company_name.asc,id.asc',limit:'500'});
   return url.href;
 }
-export async function fetchPublicDirectory(base,key,{fetcher=fetch,now=new Date(),signal}={}){
+export async function fetchPublicDirectory(base,key,{fetcher=fetch,now=new Date(),signal,enriched=false}={}){
   if(typeof key!=='string'||!/^sb_publishable_[A-Za-z0-9_-]+$/.test(key))throw new Error('Ugyldig offentlig API-nøgle');
-  const response=await fetcher(publicDirectoryUrl(base,now),{method:'GET',headers:{apikey:key,Accept:'application/json'},credentials:'omit',cache:'no-store',signal});
+  const response=await fetcher(publicDirectoryUrl(base,now,enriched),{method:'GET',headers:{apikey:key,Accept:'application/json'},credentials:'omit',cache:'no-store',signal});
   if(!response.ok)throw new Error('Virksomhedssøgning kunne ikke hentes');
   const rows=await response.json();
   if(!Array.isArray(rows))throw new Error('Ugyldigt svar fra kataloget');

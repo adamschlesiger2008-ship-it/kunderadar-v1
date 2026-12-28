@@ -10,7 +10,8 @@ try{
   const context=await browser.newContext({viewport:{width,height:900},deviceScaleFactor:1});
   const page=await context.newPage(),errors=[];
   page.on('pageerror',err=>errors.push(String(err)));
-  page.on('console',m=>{if(m.type()==='error'&&!m.text().includes('ERR_FAILED'))errors.push(m.text())});
+  page.on('console',m=>{if(m.type()==='error')errors.push(m.text()+' @ '+m.location().url)});
+  page.on('response',r=>{if(r.status()>=400)errors.push('HTTP '+r.status()+' '+r.url())});
   const paths=[['forside','Din næste opgave starter her.'],['find-virksomhed','Find den rette virksomhed'],['virksomhed/vestjysk','Vestjysk Tømrerfirma'],['opret-opgave','Hvad skal du have lavet?'],['find-udbud','Find din næste opgave'],['priser','Din næste kunde er tættere på'],['dashboard','Velkommen tilbage!']];
   for(const [path,heading] of paths){
    await page.goto(base+'#'+path);

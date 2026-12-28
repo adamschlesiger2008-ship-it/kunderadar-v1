@@ -3708,5 +3708,47 @@
     "sourceName": "TED",
     "sourceUrl": "https://ted.europa.eu/da/notice/-/detail/903097-2026",
     "isDemo": false
+  },
+  {
+    "id": "ted-904255-2026",
+    "title": "Danmark – MR-skanner – Udbud af MR-skannere 3T",
+    "description": "Udbud af 2 MR-Skannere 3T til Køge sygehus. Skannerene er til den nye Region Øst Danmark. som bliver dannet pr. 1. januar 2027, når både Region Hovedstaden og Region Sjællandophører og bliver samlet i Region Øst Danmark.",
+    "category": "Sundhed og medicin",
+    "region": "Vest- og Sydsjælland",
+    "city": "Køge (4600)",
+    "issuer": "Region Hovedstaden",
+    "publishedAt": "2026-12-28",
+    "deadline": "2027-01-26",
+    "sourceName": "TED",
+    "sourceUrl": "https://ted.europa.eu/da/notice/-/detail/904255-2026",
+    "isDemo": false
+  },
+  {
+    "id": "ted-904610-2026",
+    "title": "Danmark – Bortskaffelse og behandling af affald – Udbud vedr. modtagelse, behandling og afsætning af glas- og stenuld fra genbrugsstationer",
+    "description": "Delaftale 1 vedrører glasuld",
+    "category": "Affald og genbrug",
+    "region": "Ukendt område",
+    "city": "Opgavested ikke oplyst",
+    "issuer": "I/S Vestforbrænding og datterselskaber",
+    "publishedAt": "2026-12-28",
+    "deadline": "2027-01-30",
+    "sourceName": "TED",
+    "sourceUrl": "https://ted.europa.eu/da/notice/-/detail/904610-2026",
+    "isDemo": false
+  },
+  {
+    "id": "ted-904817-2026",
+    "title": "Danmark – Sikkerheds-, brandbekæmpelses, politi- og forsvarsudstyr – Weapon oil S-758 and S-761",
+    "description": "Acquisition of weapon oil S-758 lubricant, cleaner and preservative",
+    "category": "Øvrige offentlige udbud",
+    "region": "Ukendt område",
+    "city": "Opgavested ikke oplyst",
+    "issuer": "Danish Ministry of Defence Acquisition and Logistics Organisation",
+    "publishedAt": "2026-12-28",
+    "deadline": "2027-01-28",
+    "sourceName": "TED",
+    "sourceUrl": "https://ted.europa.eu/da/notice/-/detail/904817-2026",
+    "isDemo": false
   }
 ]

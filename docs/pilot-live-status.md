@@ -45,3 +45,6 @@ Den live REST smoke tester kun katalog og offentlige Auth-settings, ikke signup/
 - Migration 005 er installeret på pilotprojektet: privatkunden kan frivilligt slette egne lukkede opgaver med kontaktdata; ingen automatisk sletning.
 - Offentlige TED-udbud har en ny, tom, server-side tabel, hvor kun gennemgåede, udløbsaktive udbud i godkendte virksomheders branche er synlige. Eksisterende produktionens TED-feed er ikke kopieret eller frigivet. Operatør skal godkende/importere data separat.
 - Kontakt- og udbudstest blev kørt under rolle- og identitetsskift og rullet tilbage.
+
+## Offline TED-godkendelseskø
+`node scripts/prepare-pilot-tenders.mjs` analyserer repositoryets eksisterende offentlige TED-snapshot og viser kun samlet antal kandidater/afvisninger. En valgfri `--output` laver en lokal pending-review-fil (uden at overskrive en eksisterende fil). Ingen databaseforbindelse. Hver kandidat kræver verificering af officiel, præcis deadline, udbuddets status og branche; kategorier er forslag, ikke godkendelse. Dato alene bliver aldrig omdannet til et opfundet klokkeslæt. Ingen import eller frigivelse til pilotprojektet er udført.

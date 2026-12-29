@@ -7,6 +7,7 @@ on:
       - "tests/redesign/**"
       - ".github/workflows/redesign-preview.yml"
       - "scripts/build-pages.mjs"
+      - "scripts/prepare-pilot-tenders.mjs"
       - "_headers"
   pull_request:
     paths:
@@ -14,6 +15,7 @@ on:
       - "tests/redesign/**"
       - ".github/workflows/redesign-preview.yml"
       - "scripts/build-pages.mjs"
+      - "scripts/prepare-pilot-tenders.mjs"
       - "_headers"
 permissions:
   contents: read
@@ -36,6 +38,7 @@ jobs:
           node --check redesign/pilot-ui.mjs
           node --test tests/redesign/*.test.mjs
           node scripts/build-pages.mjs
+          node scripts/prepare-pilot-tenders.mjs
       - name: Browser tool (test only)
         run: |
           npm install --prefix .kr-ci --no-save --ignore-scripts --no-audit --no-fund playwright@1.62.1

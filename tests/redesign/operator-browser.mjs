@@ -7,7 +7,10 @@ const origin='https://vnsjcvjmrjzgyxnwauxk.supabase.co';
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||chromium.executablePath(),headless:true,args:['--no-sandbox']});
 const admin='10000000-0000-4000-8000-000000000088',ordinary='10000000-0000-4000-8000-000000000089';
 const item={id:'20000000-0000-4000-8000-000000000088',review_version:'30000000-0000-4000-8000-000000000088',company_name:'Fiktiv Tømrer',cvr:'00000000',industry:'Tømrer',work_type:'Montering',description:'En fiktiv virksomhed',city:'Testby',region:'Midtjylland',contact_email:'test@example.invalid',phone:'11111111',website:'',postal_code:'7500',hourly_price_dkk_incl_vat:475,public_contact_consent:true,approved:false,subscription_until:null,created_at:'2026-12-29T00:00:00Z',review_status:'pending',reason_code:null,reviewed_at:null};
-let enabled=true,queueReads=0,staleOnce=true;const decisions=[];
+let enabled=true,queueReads=0,staleOnce=true,customerMode=false,simStatus='not_paying',simPlan=null,simReceived=0;const decisions=[],billingActions=[];
+const billingPlans=[{code:'intro',name:'Introduktion',monthly_price_ore:29900,launch_available:true},{code:'basis',name:'Basis',monthly_price_ore:19900,launch_available:false},{code:'pro',name:'Pro',monthly_price_ore:39900,launch_available:false},{code:'business',name:'Business',monthly_price_ore:79900,launch_available:false}];
+const identity='31000000-0000-4000-8000-000000000088';
+
 await mkdir('kr-screens',{recursive:true});
 try{
  const context=await browser.newContext({viewport:{width:390,height:900}});const page=await context.newPage();const errors=[];
@@ -24,6 +27,25 @@ try{
   if(path==='/auth/v1/logout')return reply(null,204);
   if(path.endsWith('/kr_is_operator_v1'))return reply(uid===admin&&enabled);
   if(uid!==admin||!enabled)return reply({},403);
+  if(path.endsWith('/kr_billing_settings_v1'))return reply([{customer_mode:customerMode,processor_connected:false,test_enabled:!customerMode}]);
+  if(path.includes('/kr_billing_')&&body?.p_mode==='test'&&customerMode)throw Error('Client called test billing after customer-mode lock');
+  if(path.endsWith('/kr_billing_summary_v1')){
+   const test=body.p_mode==='test',s=test?simStatus:'not_paying',mrr=s==='paying'?19900:0;
+   return reply([{paying_count:s==='paying'?1:0,former_count:s==='former'?1:0,past_due_count:s==='past_due'?1:0,trial_count:0,not_paying_count:s==='not_paying'?1:0,unconfirmed_count:0,total_records:1,mrr_ore:mrr,received_month_ore:test?simReceived:0,month_start:'2026-12-01'}]);
+  }
+  if(path.endsWith('/kr_billing_plans_v1')){
+   const test=body.p_mode==='test';return reply(billingPlans.map(p=>({...p,paying_count:test&&simStatus==='paying'&&p.code===simPlan?1:0,former_count:test&&simStatus==='former'&&p.code===simPlan?1:0,mrr_ore:test&&simStatus==='paying'&&p.code===simPlan?19900:0,received_month_ore:test&&p.code===simPlan?simReceived:0})));
+  }
+  if(path.endsWith('/kr_billing_rows_v1')){
+   const test=body.p_mode==='test',s=test?simStatus:'not_paying',plan=test?simPlan:null;
+   return reply([{listing_id:item.id,identity_version:identity,company_name:item.company_name,cvr:item.cvr,current_identity:true,subscription_id:plan?'40000000-0000-4000-8000-000000000088':null,plan_code:plan,plan_name:plan?'Basis':null,monthly_amount_ore:plan?19900:null,subscription_status:plan?(s==='paying'?'active':s==='former'?'canceled':'past_due'):null,paid_until:plan?'2099-12-01T00:00:00Z':null,billing_status:s,has_paid:!!plan,total_filtered:1}]);
+  }
+  if(path.endsWith('/kr_billing_test_action_v1')){
+   assert.equal(customerMode,false);assert.equal(body.p_listing_id,item.id);assert.equal(body.p_identity_version,identity);assert.ok(!('p_mode' in body));billingActions.push(body);
+   if(body.p_action==='start'){assert.equal(body.p_plan,'basis');simStatus='paying';simPlan='basis';simReceived=19900;return reply('paying')}
+   if(body.p_action==='cancel'){assert.equal(body.p_plan,null);simStatus='former';return reply('former')}
+   throw Error('Unexpected billing action');
+  }
   if(path.endsWith('/kr_operator_queue_v1')){queueReads++;return reply([item])}
   if(path.endsWith('/kr_operator_counts_v1'))return reply([{review_status:item.review_status,total:1}]);
   if(path.endsWith('/kr_operator_decide_v1')){
@@ -50,8 +72,26 @@ try{
  const attest=async()=>{for(const n of ['cvr','contact','branch','confirm'])await page.locator('form[data-action=approve] [name='+n+']').check()};
  await page.goto(base+'operator.html');await login('firma@example.invalid');
  await page.getByText('Kontoen har ikke administratoradgang.',{exact:false}).waitFor();assert.equal(queueReads,0);
- await login('admin@example.invalid');await page.getByRole('heading',{name:'Godkendelseskø'}).waitFor();
- assert.equal(await page.locator('.operator-content .metric').first().locator('strong').innerText(),'1');
+ await login('admin@example.invalid');await page.getByRole('heading',{name:'Administratoroverblik'}).waitFor();
+ assert.equal(await page.locator('.pilot-metrics .metric').first().locator('strong').innerText(),'1');
+ assert.equal(await page.locator('.billing-metrics .metric').first().locator('strong').innerText(),'0');
+ await page.getByRole('button',{name:'Simulerede betalinger'}).click();await page.getByText('TESTDATA · Ingen rigtige penge',{exact:true}).waitFor();
+ await page.locator('form[data-billing-action=start] [name=plan]').selectOption('basis');
+ await page.locator('form[data-billing-action=start] [name=confirm]').check();
+ await page.getByRole('button',{name:'Start testabonnement'}).click();await page.getByText('Simulering registreret: Betaler. Ingen rigtige penge.',{exact:true}).waitFor();
+ assert.equal(await page.locator('.billing-metrics .metric').first().locator('strong').innerText(),'1');
+ assert.match(await page.locator('.billing-metrics .metric').nth(2).locator('strong').innerText(),/199/);
+ await page.locator('form[data-billing-action=change] [name=event]').selectOption('cancel');await page.locator('form[data-billing-action=change] [name=confirm]').check();
+ await page.getByRole('button',{name:'Anvend simulering'}).click();await page.getByText('Simulering registreret: Tidligere betalende. Ingen rigtige penge.',{exact:true}).waitFor();
+ assert.equal(await page.locator('.billing-metrics .metric').nth(1).locator('strong').innerText(),'1');
+ assert.equal(billingActions.length,2);
+ await page.getByRole('button',{name:'Rigtige betalinger'}).click();await page.getByText('Betalingsløsning ikke tilkoblet',{exact:true}).waitFor();
+ assert.equal(await page.locator('.billing-metrics .metric').nth(1).locator('strong').innerText(),'0');
+ await page.getByRole('button',{name:'Simulerede betalinger'}).click();await page.getByText('TESTDATA · Ingen rigtige penge',{exact:true}).waitFor();
+ await overflow();await page.screenshot({path:'kr-screens/390-pilot-billing-test.png',fullPage:true});
+ customerMode=true;await page.getByRole('button',{name:'Opdater'}).click();await page.getByText('Betalingsløsning ikke tilkoblet',{exact:true}).waitFor();
+ assert.equal(await page.getByRole('button',{name:'Simulerede betalinger'}).count(),0);
+ assert.equal(await page.locator('.billing-metrics .metric').nth(1).locator('strong').innerText(),'0');
  await page.locator('#operator-search').fill('Ingen match');await page.getByText('Ingen profiler matcher').waitFor();await page.locator('#operator-search').fill('Fiktiv');
  await open();await overflow();await page.screenshot({path:'kr-screens/390-pilot-operator-review.png',fullPage:true});
  // Native required checkboxes prevent accidental approval.
@@ -73,6 +113,6 @@ try{
  const stored=await page.evaluate(()=>({local:localStorage.length,session:sessionStorage.length}));assert.deepEqual(stored,{local:0,session:0});
  enabled=false;await page.getByRole('button',{name:'Opdater'}).click();await page.getByText('Kontoen har ikke administratoradgang.',{exact:false}).waitFor();
  assert.equal(await page.locator('.operator-profile').count(),0);assert.deepEqual(errors,[]);
- console.log('Operator browser flow: denied ordinary account, queue/counts, checks, changes, stale revision, approval, revoke, membership disabled. Mock API only.');
+ console.log('Operator browser flow: denied ordinary account, one-page billing, simulation, cancellation, live isolation, customer-mode lock, queue/counts, checks, changes, stale revision, approval, revoke, membership disabled. Mock API only.');
  await context.close();
 }finally{await browser.close()}

@@ -211,3 +211,34 @@ strong {font-weight:680}
 .operator-decision{border:1px solid var(--border);padding:15px;border-radius:var(--radius)}
 .footer-admin{font-size:.84rem;color:inherit;text-decoration:underline}
 @media(max-width:420px){.operator-summary{align-items:flex-start;flex-direction:column}.operator-detail{padding:14px}.operator-facts{grid-template-columns:1fr}}
+
+/* Single-page billing and operator overview, responsive without wide tables. */
+.billing-section{display:grid;gap:14px;padding-bottom:24px;border-bottom:1px solid var(--border)}
+.billing-section .section-heading{margin:0}
+.billing-simulation{border:1px solid #e6bc71;background:#fff7e8;color:#65430f}
+.billing-simulation p{color:#65430f}
+.billing-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+.billing-metrics .metric strong{font-size:clamp(19px,4.2vw,27px);overflow-wrap:anywhere}
+.billing-secondary{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:.85rem;color:var(--muted)}
+.billing-secondary strong{color:var(--ink)}
+.billing-plan-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.billing-plan{display:grid;gap:8px;min-width:0}
+.billing-plan .row{flex-wrap:wrap}
+.billing-plan p{font-size:.84rem}
+.billing-plan-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;border-top:1px solid var(--border);padding-top:10px}
+.billing-plan-metrics span{display:grid;min-width:0}
+.billing-plan-metrics small{font-size:.75rem;color:var(--muted)}
+.billing-plan-metrics strong{font-size:.9rem;overflow-wrap:anywhere}
+.billing-filter{align-items:end}
+.billing-filter button{align-self:end}
+.billing-row{display:grid;gap:12px;min-width:0}
+.billing-row-top{flex-wrap:wrap}
+.billing-row-facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.billing-row-facts div{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}
+.billing-row-facts small{color:var(--muted);font-size:.78rem}
+.billing-row-facts strong{font-size:.87rem}
+.billing-pill[data-billing-status="past_due"],.billing-pill[data-billing-status="unconfirmed"]{background:#fff3dc;color:#79510b}
+.billing-pill[data-billing-status="former"],.billing-pill[data-billing-status="not_paying"]{background:#eef1f5;color:#465363}
+.billing-action{padding:10px;border:1px solid var(--border);border-radius:var(--radius)}
+@media(min-width:850px){.billing-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:420px){.billing-plan-grid{grid-template-columns:1fr}.billing-row-facts{grid-template-columns:1fr}.billing-metrics .metric strong{font-size:19px}}

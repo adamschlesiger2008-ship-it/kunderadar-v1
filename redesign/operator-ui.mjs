@@ -1,9 +1,11 @@
 import {createPilotClient,PilotError} from './pilot-client.mjs';
 import {escapeHTML as e,fullNumber,safeWebsite,safeReviewLink} from './model.mjs';
+import {freshBilling,billingView} from './billing-ui.mjs';
+import {billingLabel} from './billing-model.mjs';
 import {REVIEW_LABELS,CHANGE_REASONS,REVOKE_REASONS,reviewLabel,reasonLabel} from './operator-model.mjs';
 
 const main=document.getElementById('operator-main'),client=createPilotClient();
-const fresh=()=>({user:null,rows:[],counts:null,filter:'all',search:'',busy:false,message:'',isError:false});
+const fresh=()=>({user:null,rows:[],counts:null,billing:freshBilling(),filter:'all',search:'',busy:false,message:'',isError:false});
 let state=fresh(),epoch=0;
 function reset(message='',isError=false){epoch++;state=fresh();state.message=message;state.isError=isError}
 function status(message='',error=false){state.message=message;state.isError=error;const el=document.getElementById('operator-status');if(el){el.textContent=message;el.classList.toggle('operator-error',error)}}
@@ -63,7 +65,8 @@ function updateList(){
 function dashboard(){
  const total=state.counts?Object.values(state.counts).reduce((a,b)=>a+b,0):null;
  const metric=(label,key)=>'<article class="card metric"><small>'+label+'</small><strong>'+ (state.counts?fullNumber(state.counts[key]):'—')+'</strong></article>';
- return '<div class="content operator-content"><div class="section-heading"><h1>Godkendelseskø</h1><p>Gennemgå profilerne, før de får synlighed og prøveadgang.</p></div>'+outputStatus()+
+ return '<div class="content operator-content"><div class="section-heading"><h1>Administratoroverblik</h1><p>Abonnementer, omsætning og godkendelser samlet ét sted.</p></div>'+outputStatus()+billingView(state.billing)+'<h2>Godkendelseskø</h2>'+
+ '<p>Gennemgå profilerne, før de får synlighed og prøveadgang.</p>'+
  '<div class="metrics pilot-metrics">'+metric('Afventer','pending')+metric('Aktiv prøveadgang','active')+metric('Ændringer ønsket','changes_requested')+'</div>'+
  '<div class="row"><small>'+(total===null?'Status ikke hentet':fullNumber(total)+' virksomhedsprofiler (egne profiler undtaget)')+'</small><button type="button" class="button button-outline" data-refresh>Opdater</button></div>'+
  '<div class="field-grid"><label class="field"><span>Status</span><select id="operator-filter"><option value="all">Alle statusser</option>'+Object.entries(REVIEW_LABELS).map(([k,v])=>'<option value="'+k+'" '+(state.filter===k?'selected':'')+'>'+e(v)+'</option>').join('')+'</select></label>'+
@@ -72,12 +75,36 @@ function dashboard(){
  '<div class="pilot-account-footer"><small>'+e(state.user.email)+'</small><button type="button" class="button button-outline" data-logout>Log ud</button></div></div>';
 }
 function render(){main.innerHTML=state.user?dashboard():loginView();if(state.user)updateList()}
+async function refreshBilling(){
+ const ticket=epoch,b=state.billing;
+ b.settings=null;b.summary=null;b.plans=[];b.rows=[];b.error='';
+ if(!await client.isOperator())throw new PilotError('Kontoen har ikke administratoradgang. Kontakt ejeren.','OPERATOR');
+ try{
+  b.settings=await client.billingSettings();
+  if(!b.settings.test_enabled&&b.mode==='test'){b.mode='live';b.filter='all';b.plan='all';b.search='';b.offset=0;b.pending=null}
+  const mode=b.mode;
+  const [summary,plans,rows]=await Promise.all([client.billingSummary(mode),client.billingPlans(mode),client.billingRows(mode,{status:b.filter,plan:b.plan==='all'?null:b.plan,search:b.search,offset:b.offset})]);
+  if(epoch!==ticket)throw new PilotError('Sessionen er ændret. Log ind igen.','AUTH');
+  b.summary=summary;b.plans=plans;b.rows=rows;
+  if(!rows.length&&b.offset>0){b.offset=0;b.rows=await client.billingRows(mode,{status:b.filter,plan:b.plan==='all'?null:b.plan,search:b.search,offset:0})}
+ }catch(err){
+  if(err.code==='AUTH'||epoch!==ticket)throw err;
+  if(!await client.isOperator())throw new PilotError('Kontoen har ikke administratoradgang. Kontakt ejeren.','OPERATOR');
+  // If the launch switch changed during a request, immediately discard test
+  // content and re-load only live data. Otherwise never show stale money.
+  if(b.mode==='test'){
+   const settings=await client.billingSettings().catch(()=>null);
+   if(settings&&!settings.test_enabled){b.mode='live';b.filter='all';b.plan='all';b.search='';b.offset=0;b.pending=null;return refreshBilling()}
+  }
+  b.summary=null;b.plans=[];b.rows=[];b.error='Betalingsoverblikket kunne ikke hentes. Opdatér siden for at prøve igen.';
+ }
+}
 async function refresh(){
  const ticket=epoch;state.rows=[];state.counts=null;
  if(!await client.isOperator())throw new PilotError('Kontoen har ikke administratoradgang. Kontakt ejeren.','OPERATOR');
  const [rows,counts]=await Promise.all([client.operatorQueue(),client.operatorCounts()]);
  if(epoch!==ticket)throw new PilotError('Sessionen er ændret. Log ind igen.','AUTH');
- state.rows=rows;state.counts=counts;
+ state.rows=rows;state.counts=counts;await refreshBilling();
 }
 async function run(action){
  if(state.busy)return;state.busy=true;const ticket=epoch;status('Arbejder…');
@@ -101,7 +128,27 @@ main.addEventListener('submit',ev=>{
   });
   return;
  }
- if(!state.user||!form.dataset.action)return;
+ if(!state.user)return;
+ if(form.id==='billing-filter'){
+  const b=state.billing;b.filter=data.status;b.plan=data.plan;b.search=data.search;b.offset=0;
+  void run(async()=>{await refreshBilling();status('Abonnementsoversigten er opdateret.')});return;
+ }
+ if(form.dataset.billingAction){
+  const b=state.billing;if(b.mode!=='test'||!b.settings?.test_enabled||data.confirm!=='on')return;
+  const row=b.rows.find(r=>r.listing_id===form.dataset.listing&&r.identity_version===form.dataset.identity);if(!row)return;
+  const action=form.dataset.billingAction==='start'?'start':data.event,plan=action==='start'?data.plan:null;
+  const fingerprint=JSON.stringify([row.listing_id,row.identity_version,action,plan]);
+  if(b.pending?.fingerprint!==fingerprint)b.pending={fingerprint,id:crypto.randomUUID()};
+  void run(async()=>{
+   try{const result=await client.billingTestAction(row,action,plan,b.pending.id);b.pending=null;await refreshBilling();status('Simulering registreret: '+billingLabel(result)+'. Ingen rigtige penge.')}
+   catch(err){
+    if(['AUTH','VALIDATION'].includes(err.code))throw err;
+    await refreshBilling();
+    status(b.mode==='live'?'Kundepiloten er aktiv. Testbetalinger er låst.':'Simuleringen kunne ikke bekræftes. Kontrollér status; samme handling kan forsøges igen uden dublet.',true);
+   }
+  });return;
+ }
+ if(!form.dataset.action)return;
  const row=state.rows.find(r=>r.id===form.dataset.id);if(!row)return;
  const action=form.dataset.action,reason=action==='approve'?'verified':data.reason;
  const checked=action==='approve'?[data.cvr,data.contact,data.branch,data.confirm].every(v=>v==='on'):data.confirm==='on';
@@ -121,6 +168,16 @@ main.addEventListener('input',ev=>{if(ev.target.id==='operator-search'){state.se
 main.addEventListener('change',ev=>{if(ev.target.id==='operator-filter'){state.filter=ev.target.value;updateList()}});
 main.addEventListener('click',ev=>{
  const btn=ev.target.closest('button');if(!btn||state.busy)return;
+ if(btn.dataset.billingMode){
+  const b=state.billing;if(btn.dataset.billingMode===b.mode||!['live','test'].includes(btn.dataset.billingMode))return;
+  if(btn.dataset.billingMode==='test'&&!b.settings?.test_enabled)return;
+  b.mode=btn.dataset.billingMode;b.filter='all';b.plan='all';b.search='';b.offset=0;
+  void run(async()=>{await refreshBilling();status('Betalingsoverblikket er opdateret.')});return;
+ }
+ if('billingPrev' in btn.dataset||'billingNext' in btn.dataset){
+  const b=state.billing;b.offset=Math.max(0,b.offset+('billingPrev' in btn.dataset?-100:100));
+  void run(async()=>{await refreshBilling();status('Abonnementsoversigten er opdateret.')});return;
+ }
  if('refresh' in btn.dataset){void run(async()=>{await refresh();status('Køen er opdateret.')});return}
  if('logout' in btn.dataset){void run(async()=>{const ok=await client.signOut();reset(ok?'Du er logget ud.':'Du er logget ud på siden; serverens logout kunne ikke bekræftes.');render()});return}
 });

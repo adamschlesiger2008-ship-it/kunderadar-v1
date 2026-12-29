@@ -80,3 +80,14 @@ Pilotkataloget sorterer efter navn eller oplyst timepris, indtil egentlige afsta
 - Live SQL-rolletest `db/pilot/verify_operator_review.sql` kørt og bestået.
   Se [operatorvejledningen](pilot-operator-review.md) før ejeren tildeler
   adgang til en særskilt, bekræftet testkonto. Ingen ændring i produktion.
+
+## Abonnements- og omsætningsoverblik
+Migration 010 er installeret på pilotprojektet. Operatørens eksisterende
+side viser nu også en samlet oversigt over betalende, tidligere betalende,
+restancer, prøveperioder, planfordeling, MRR og månedens registrerede
+indbetalinger ekskl. moms. Ingen faktisk betalingsintegration er tilkoblet.
+Simulerede betalinger er kun tilgængelige i intern test. Ejeren aktiverer
+én serverstyret kundepilotlås før eksterne virksomheder inviteres; den
+skjuler testvisningen og afviser alle testopslag og testhandlinger.
+[Billingvejledning og go-live-kontrol](pilot-billing-overview.md).
+Alle live SQL-rolletests for migrationen er bestået og rullet tilbage.

@@ -187,7 +187,7 @@ main.addEventListener('submit',ev=>{
   form.elements.password.value='';
   void run(async()=>{
    if(mode==='signup'){await client.signUp(d.email,d.password);state.mode='signin';message('Hvis e-mailen kan modtage pilotbekræftelse, er kontoen sendt til bekræftelse. Tjek e-mailen, og log ind bagefter.');return}
-   const u=await client.signIn(d.email,d.password);try{const profile=await client.getProfile();state.user=u;state.profile=profile;if(profile)await refresh();message('Du er logget ind.')}catch(err){client.clear();state.user=null;state.profile=null;state.jobs=[];throw err}
+   const u=await client.signIn(d.email,d.password);try{if(await client.isOperator()){await client.signOut();reset();message('Brug Pilotadministration til din administratorkonto.');render();return}const profile=await client.getProfile();state.user=u;state.profile=profile;if(profile)await refresh();message('Du er logget ind.')}catch(err){client.clear();state.user=null;state.profile=null;state.jobs=[];throw err}
   });return
  }
  if(form.id==='profile-form'){

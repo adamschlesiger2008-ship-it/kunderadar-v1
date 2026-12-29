@@ -1,5 +1,6 @@
 import {PILOT_URL,PILOT_KEY,PILOT_REDIRECT,PILOT_SIGNUP_ENABLED} from './pilot-config.mjs';
 import {BRANCHES,safeWebsite,safeReviewLink,validateDraft,fetchPublicListing,isListingId} from './model.mjs';
+import {normalizeBillingSettings,normalizeBillingSummary,normalizeBillingPlans,normalizeBillingRows,validateTestBillingAction} from './billing-model.mjs';
 import {validateReviewDecision,normalizeQueue,normalizeCounts} from './operator-model.mjs';
 export const REGIONS=['Hovedstaden','Sjælland','Syddanmark','Midtjylland','Nordjylland','Hele Danmark'];
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -146,7 +147,20 @@ export function createPilotClient({fetcher=globalThis.fetch,now=()=>Date.now()}=
   if(result!==({approve:'active',request_changes:'changes_requested',revoke:'revoked'})[action])throw new PilotError('Beslutningen kunne ikke bekræftes.');
   return result;
  }
- return {isOperator:async()=>(await rpc('kr_is_operator_v1'))===true,
+ function billingMode(mode){if(!['live','test'].includes(mode))throw new PilotError('Ugyldig betalingstilstand.','VALIDATION');return mode}
+ async function billingRows(mode,{status='all',plan=null,search='',offset=0}={}){
+  return normalizeBillingRows(await rpc('kr_billing_rows_v1',{p_mode:billingMode(mode),p_status:status,p_plan:plan,p_search:search,p_offset:offset}));
+ }
+ async function billingTestAction(row,action,plan,requestId){
+  try{validateTestBillingAction(row,action,plan,requestId)}catch(err){throw new PilotError(err.message,'VALIDATION')}
+  const result=await rpc('kr_billing_test_action_v1',{p_request_id:requestId,p_listing_id:row.listing_id,p_identity_version:row.identity_version,p_action:action,p_plan:plan});
+  if(result!==({start:'paying',renew:'paying',past_due:'past_due',cancel:'former'})[action])throw new PilotError('Testhandlingen kunne ikke bekræftes.');
+  return result;
+ }
+ return {billingSettings:async()=>normalizeBillingSettings(one(await rpc('kr_billing_settings_v1'))),
+  billingSummary:async mode=>normalizeBillingSummary(one(await rpc('kr_billing_summary_v1',{p_mode:billingMode(mode)}))),
+  billingPlans:async mode=>normalizeBillingPlans(await rpc('kr_billing_plans_v1',{p_mode:billingMode(mode)})),billingRows,billingTestAction,
+  isOperator:async()=>(await rpc('kr_is_operator_v1'))===true,
   operatorQueue:async()=>normalizeQueue(await rpc('kr_operator_queue_v1')),operatorCounts:async()=>normalizeCounts(await rpc('kr_operator_counts_v1')),
   listingReview:async()=>one(await rpc('kr_my_listing_review_v1')),decideReview,
   targetListing,createInquiry,closeInquiry,deleteClosedInquiry,inquiryContact,inquiryCount,

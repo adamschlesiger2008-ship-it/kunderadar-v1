@@ -40,3 +40,8 @@ En rigtig mailtjeneste/SMTP skal vurderes separat, før eksterne pilotvirksomhed
 Automatiske browsertests bruger en mock-API (ingen eksterne mailer eller produktion).
 Den live SQL test tester de faktiske RLS-politikker, men er ikke en reel browser-Auth-session.
 Den live REST smoke tester kun katalog og offentlige Auth-settings, ikke signup/login.
+
+## Ekstra sikkerhed og TED
+- Migration 005 er installeret på pilotprojektet: privatkunden kan frivilligt slette egne lukkede opgaver med kontaktdata; ingen automatisk sletning.
+- Offentlige TED-udbud har en ny, tom, server-side tabel, hvor kun gennemgåede, udløbsaktive udbud i godkendte virksomheders branche er synlige. Eksisterende produktionens TED-feed er ikke kopieret eller frigivet. Operatør skal godkende/importere data separat.
+- Kontakt- og udbudstest blev kørt under rolle- og identitetsskift og rullet tilbage.

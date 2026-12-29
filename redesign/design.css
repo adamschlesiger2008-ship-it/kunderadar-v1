@@ -186,3 +186,5 @@ strong {font-weight:680}
 .pilot-hint{font-size:13px}
 .pilot-content .field-grid{gap:12px}
 .pilot-content form{min-width:0}
+
+.button.danger{background:#a12323;color:white}.button.danger:hover{background:#861b1b}

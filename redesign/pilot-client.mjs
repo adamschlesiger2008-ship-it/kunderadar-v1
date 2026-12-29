@@ -113,8 +113,9 @@ export function createPilotClient({fetcher=globalThis.fetch,now=()=>Date.now()}=
   if(result!==id)throw new PilotError('Opgaven kunne ikke bekræftes. Se dine opgaver.');return result;
  }
  async function closeJob(id){if(!uuid.test(id))throw new PilotError('Ugyldigt opgave-ID.');return (await rpc('kr_close_job_v1',{p_job_id:id}))===true}
+ async function deleteClosedJob(id){if(!uuid.test(id))throw new PilotError('Ugyldigt opgave-ID.');return (await rpc('kr_delete_closed_job_v1',{p_job_id:id}))===true}
  async function contact(id){if(!uuid.test(id))throw new PilotError('Ugyldigt opgave-ID.');return one(await rpc('kr_job_contact_v1',{p_job_id:id}))}
- return {signIn,signUp,signOut,clear,getProfile,createProfile,getCompany,saveCompany,withdrawCompany,publishJob,closeJob,contact,
+ return {signIn,signUp,signOut,clear,getProfile,createProfile,getCompany,saveCompany,withdrawCompany,publishJob,closeJob,deleteClosedJob,contact,
   myJobs:async()=>array(await rpc('kr_my_jobs_v1')),relevantJobs:async()=>array(await rpc('kr_relevant_jobs_v1')),
-  dashboard:async()=>one(await rpc('kr_company_dashboard_v1')),session:()=>user?{...user}:null};
+  tenders:async()=>array(await rpc('kr_relevant_tenders_v1')),dashboard:async()=>one(await rpc('kr_company_dashboard_v1')),session:()=>user?{...user}:null};
 }

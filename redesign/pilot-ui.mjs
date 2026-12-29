@@ -3,7 +3,7 @@ import {BRANCHES,escapeHTML as e,safeTel,safeMail,formatBranch,fullNumber} from 
 import {normalizeCompanyDashboard} from './dashboard-data.mjs';
 const main=document.getElementById('pilot-main');
 const client=createPilotClient();
-let state={user:null,profile:null,listing:null,overview:null,jobs:[],mode:'signin',busy:false,error:'',notice:'',jobDraft:null,pendingId:null,pendingFingerprint:null,contacts:new Map()};
+let state={user:null,profile:null,listing:null,overview:null,jobs:[],tenders:[],deleteId:null,mode:'signin',busy:false,error:'',notice:'',jobDraft:null,pendingId:null,pendingFingerprint:null,contacts:new Map()};
 let renderEpoch=0;
 const opts=(values,selected)=>values.map(v=>'<option value="'+e(v)+'"'+(v===selected?' selected':'')+'>'+e(v)+'</option>').join('');
 const field=(label,name,control)=>'<label class="field"><span>'+label+'</span>'+control+'</label>';
@@ -14,11 +14,12 @@ const date=value=>{let t=Date.parse(value);return Number.isFinite(t)?new Intl.Da
 const statusText=state=>'<p class="status pilot-status" id="pilot-status" role="status">'+e(state.error||state.notice||'')+'</p>';
 const empty=(text)=>'<div class="card empty"><p>'+e(text)+'</p></div>';
 const profileType=p=>p?.account_type==='company'?'Virksomhed':'Privatkunde';
+const safeTed=value=>{try{const u=new URL(String(value));return u.protocol==='https:'&&u.hostname==='ted.europa.eu'&&!u.username&&!u.password?u.href:null}catch{return null}};
 const statusLabel=s=>({draft:'Kladde',published:'Åben',closed:'Lukket'})[s]||'Ukendt';
 function reset({keepMessage=false}={}){
  const message=keepMessage?state.error:'';
  renderEpoch++;
- state={user:null,profile:null,listing:null,overview:null,jobs:[],mode:'signin',busy:false,error:message,notice:'',jobDraft:null,pendingId:null,pendingFingerprint:null,contacts:new Map()};
+ state={user:null,profile:null,listing:null,overview:null,jobs:[],tenders:[],deleteId:null,mode:'signin',busy:false,error:message,notice:'',jobDraft:null,pendingId:null,pendingFingerprint:null,contacts:new Map()};
 }
 function authPage(){
  const register=state.mode==='signup';
@@ -51,7 +52,7 @@ function clientPage(){
  '<label class="pilot-choice"><input type="checkbox" name="consent" required '+(d.consent?'checked':'')+'><span>Jeg ønsker kontakt om opgaven. Godkendte virksomheder med aktiv adgang i den valgte branche må se mit angivne telefonnummer og en eventuel e-mail, mens opgaven er åben.</span></label>'+
  '<button class="button full" type="submit">Offentliggør prøveopgave</button></form></section>'+
  '<div class="row"><h2>Mine opgaver</h2><button class="button button-outline" type="button" data-refresh>Opdater</button></div>'+
- (state.jobs.length?state.jobs.map(j=>'<article class="card"><div class="row"><h3>'+e(j.title)+'</h3><span class="pill">'+e(statusLabel(j.status))+'</span></div><p>'+e(formatBranch(j.industry))+' · '+e(j.city)+'</p><small>'+e(date(j.created_at))+'</small><p class="pilot-description">'+e(j.description)+'</p>'+(j.status!=='closed'?'<button type="button" class="button button-outline" data-close="'+e(j.id)+'">Luk opgaven</button>':'')+'</article>').join(''):empty('Du har endnu ingen prøveopgaver.'))+
+ (state.jobs.length?state.jobs.map(j=>'<article class="card"><div class="row"><h3>'+e(j.title)+'</h3><span class="pill">'+e(statusLabel(j.status))+'</span></div><p>'+e(formatBranch(j.industry))+' · '+e(j.city)+'</p><small>'+e(date(j.created_at))+'</small><p class="pilot-description">'+e(j.description)+'</p>'+(j.status!=='closed'?'<button type="button" class="button button-outline" data-close="'+e(j.id)+'">Luk opgaven</button>':state.deleteId===j.id?'<div class="notice"><strong>Slet opgave og kontakt permanent?</strong><p>Opgaven er allerede lukket. Den og dens kontaktoplysninger vil blive fjernet fra pilotdatabasen.</p><div class="row"><button class="button button-outline" type="button" data-delete-cancel>Fortryd</button><button class="button danger" type="button" data-delete-confirm="'+e(j.id)+'">Bekræft sletning</button></div></div>':'<button type="button" class="button button-outline" data-delete-request="'+e(j.id)+'">Slet lukket opgave</button>')+'</article>').join(''):empty('Du har endnu ingen prøveopgaver.'))+
  accountFooter()+'</div>';
 }
 function listingForm(){
@@ -88,6 +89,8 @@ function companyPage(){
   return '<article class="card"><span class="opportunity-label">Åben prøveopgave</span><h3>'+e(j.title)+'</h3><p>'+e(formatBranch(j.industry))+' · '+e(j.city)+'</p><p class="pilot-description">'+e(j.description)+'</p><small>'+e(date(j.created_at))+'</small>'+
    (c?'<div class="notice"><strong>Kontaktoplysninger</strong><p>'+ (tel?'<a href="'+e(tel)+'">'+e(c.phone)+'</a>':'Telefon ikke tilgængelig')+'</p>'+(mail?'<p><a href="'+e(mail)+'">'+e(c.email)+'</a></p>':'')+'<small>Kontakt kun om denne opgave. Brug ikke oplysningerne til andre formål.</small></div>':'<button type="button" class="button button-outline" data-contact="'+e(j.id)+'">Vis kontakt</button>')+'</article>';
  }).join(''):empty(o?.active?'Ingen åbne prøveopgaver matcher din branche endnu.':'Du får adgang til opgaver, når din virksomhedsprofil er godkendt og din prøveperiode er aktiv.'))+
+ '<h2>Offentlige udbud · TED</h2><p>Viser kun gennemgåede, åbne udbud i din branche. Offentlige kilder er endnu ikke frigivet i piloten.</p>'+
+ (state.tenders.length?state.tenders.map(t=>{const url=safeTed(t.source_url);return '<article class="card"><span class="opportunity-label">Gennemgået TED-udbud</span><h3>'+e(t.title)+'</h3><p>'+e(t.authority)+' · '+e(t.geography)+'</p><p class="pilot-description">'+e(t.description)+'</p><small>Frist: '+e(date(t.deadline))+'</small>'+(url?'<a class="button button-outline" href="'+e(url)+'" target="_blank" rel="noopener noreferrer">Se originalt udbud på TED</a>':'')+'</article>'}).join(''):empty(o?.active?'Ingen gennemgåede åbne udbud i din branche endnu.':'Udbud kræver en godkendt aktiv virksomhedsprofil.'))+
  accountFooter()+'</div>';
 }
 function render(){
@@ -97,10 +100,10 @@ function updateStatus(){
  const el=document.getElementById('pilot-status');if(el)el.textContent=state.error||state.notice||'';
 }
 async function refresh(){
- state.contacts.clear();state.jobs=[];
+ state.contacts.clear();state.jobs=[];state.tenders=[];state.deleteId=null;
  if(state.profile?.account_type==='company'){
-  const [listing,overview,jobs]=await Promise.all([client.getCompany(),client.dashboard(),client.relevantJobs()]);
-  state.listing=listing;state.overview=overview?normalizeCompanyDashboard([overview]):null;state.jobs=jobs;
+  const [listing,overview,jobs,tenders]=await Promise.all([client.getCompany(),client.dashboard(),client.relevantJobs(),client.tenders()]);
+  state.listing=listing;state.overview=overview?normalizeCompanyDashboard([overview]):null;state.jobs=jobs;state.tenders=tenders;
  }else if(state.profile?.account_type==='person')state.jobs=await client.myJobs();
 }
 function message(text,error=false){state.error=error?text:'';state.notice=error?'':text}
@@ -153,6 +156,9 @@ main.addEventListener('click',ev=>{
  if('signout' in btn.dataset){void run(async()=>{const ok=await client.signOut();reset();message(ok?'Du er logget ud.':'Du er logget ud på denne side. Serverens logout kunne ikke bekræftes.');render()});return}
  if('refresh' in btn.dataset){void run(async()=>{await refresh();message('Opdateret.');});return}
  if(btn.dataset.close){void run(async()=>{if(!await client.closeJob(btn.dataset.close))throw new Error('Close failed');await refresh();message('Opgaven er lukket; kontakt vises ikke længere for virksomheder.');});return}
+ if(btn.dataset.deleteRequest){state.deleteId=btn.dataset.deleteRequest;render();return}
+ if('deleteCancel' in btn.dataset){state.deleteId=null;render();return}
+ if(btn.dataset.deleteConfirm){void run(async()=>{if(!await client.deleteClosedJob(btn.dataset.deleteConfirm))throw new Error('Deletion failed');await refresh();message('Den lukkede opgave og kontaktoplysninger er fjernet.');});return}
  if(btn.dataset.withdraw){void run(async()=>{await client.withdrawCompany(btn.dataset.withdraw);await refresh();message('Kontaktaccept fjernet, og profilen er skjult.');});return}
  if(btn.dataset.contact){void run(async()=>{const val=await client.contact(btn.dataset.contact);if(!val){await refresh();message('Kontaktoplysninger er ikke længere tilgængelige.');return}state.contacts.set(btn.dataset.contact,val);message('Kontaktoplysninger hentet.');});}
 });

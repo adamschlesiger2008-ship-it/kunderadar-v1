@@ -40,6 +40,8 @@ try{
   if(path.endsWith('/kr_my_jobs_v1'))return reply(uid===customer?[...jobs.values()]:[]);
   if(path.endsWith('/kr_company_dashboard_v1'))return reply(uid===firm?[{listing_id:listing?.id??null,company_name:listing?.company_name??null,approved,active:approved,access_until:approved?'2099-12-01T00:00:00Z':null,relevant_jobs:approved?[...jobs.values()].filter(j=>j.status==='published').length:0}]:[]);
   if(path.endsWith('/kr_relevant_jobs_v1'))return reply(uid===firm&&approved?[...jobs.values()].filter(j=>j.status==='published'):[]);
+  if(path.endsWith('/kr_relevant_tenders_v1'))return reply(uid===firm&&approved?[{id:'40000000-0000-4000-8000-000000000001',title:'Fiktivt godkendt testudbud',description:'En fiktiv TED-test',authority:'Fiktiv myndighed',geography:'Danmark',deadline:'2099-12-01T00:00:00Z',source_url:'https://ted.europa.eu/en/notice/-/detail/000000-2026'}]:[]);
+  if(path.endsWith('/kr_delete_closed_job_v1')){assert.equal(uid,customer);const j=jobs.get(body.p_job_id);if(j?.status==='closed'){jobs.delete(body.p_job_id);return reply(true)}return reply(false)}
   if(path.endsWith('/kr_job_contact_v1')){contactReads++;return reply(uid===firm&&approved&&jobs.get(body.p_job_id)?.status==='published'?[{phone:'11111111',email:'test@example.invalid'}]:[])}
   if(path.endsWith('/kr_close_job_v1')){assert.equal(uid,customer);const j=jobs.get(body.p_job_id);if(j)j.status='closed';return reply(!!j)}
   return reply({},404);
@@ -78,14 +80,14 @@ try{
  await page.getByText('Virksomhedsprofilen er gemt.',{exact:true}).waitFor();
  assert.equal(listing.company_name,'Fiktiv virksomhed');assert.equal(await page.getByRole('button',{name:'Vis kontakt'}).count(),0);
  approved=true;await page.getByRole('button',{name:'Opdater'}).click();
- await page.getByRole('heading',{name:'Fiktiv terrassetest'}).waitFor();assert.equal(contactReads,0);
+ await page.getByRole('heading',{name:'Fiktiv terrassetest'}).waitFor();await page.getByRole('heading',{name:'Fiktivt godkendt testudbud'}).waitFor();assert.equal(contactReads,0);
  await page.getByRole('button',{name:'Vis kontakt'}).click();await page.getByText('Kontaktoplysninger',{exact:true}).waitFor();assert.equal(contactReads,1);
  await overflow();await page.screenshot({path:'kr-screens/390-pilot-company.png',fullPage:true});
  // These are in-memory mock accounts, no real Auth or data calls; verify no storage.
  const storage=await page.evaluate(()=>({local:localStorage.length,session:sessionStorage.length,url:location.href}));assert.equal(storage.local,0);assert.equal(storage.session,0);assert.ok(!storage.url.includes('token'));
  await page.getByRole('button',{name:'Log ud'}).click();await login('kunde@example.invalid');
  await page.getByRole('heading',{name:'Fiktiv terrassetest'}).waitFor();await page.getByRole('button',{name:'Luk opgaven'}).click();
- await page.getByText('Lukket',{exact:true}).waitFor();await page.getByRole('button',{name:'Log ud'}).click();
+ await page.getByText('Lukket',{exact:true}).waitFor();await page.getByRole('button',{name:'Slet lukket opgave'}).click();await page.getByRole('button',{name:'Fortryd'}).click();assert.equal(jobs.size,1);await page.getByRole('button',{name:'Slet lukket opgave'}).click();await page.getByRole('button',{name:'Bekræft sletning'}).click();await page.getByText('Du har endnu ingen prøveopgaver.').waitFor();assert.equal(jobs.size,0);await page.getByRole('button',{name:'Log ud'}).click();
  await login('firma@example.invalid');
  await page.getByText('Ingen åbne prøveopgaver matcher din branche endnu.').waitFor();
  assert.equal(await page.getByRole('button',{name:'Vis kontakt'}).count(),0);

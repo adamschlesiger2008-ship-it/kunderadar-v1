@@ -171,3 +171,18 @@ strong {font-weight:680}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
 .bar-24{height:60px}.bar-31{height:77.5px}.bar-28{height:70px}.bar-45{height:112.5px}.bar-51{height:127.5px}.bar-38{height:95px}
 .dashboard-link[aria-current="page"]{background:#ffffff18}
+/* Isolated pilot account. Same visual system as the design preview. */
+.pilot-content{max-width:100%;overflow-wrap:anywhere}
+.pilot-auth{max-width:520px;width:100%;justify-self:center;padding:clamp(16px,3vw,26px)}
+.pilot-choice{display:flex;align-items:flex-start;gap:12px;padding:12px;border:1px solid var(--border);border-radius:8px;font-size:14px;cursor:pointer}
+.pilot-choice input{width:18px;height:18px;flex-shrink:0;margin:3px 0 0;accent-color:var(--green-dark)}
+.pilot-choice span{display:grid;gap:3px;min-width:0}
+.pilot-choice:has(input:checked){border-color:#a9d8b8;background:#f3faf5}
+.pilot-account-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-top:1px solid var(--border);padding-top:16px}
+.pilot-status:empty{display:none}
+.pilot-status:not(:empty){border-radius:8px;background:#eef5f0;padding:12px;min-height:0;color:#245a3a}
+.pilot-description{white-space:pre-wrap;overflow-wrap:anywhere}
+.metric .pilot-access{font-size:clamp(17px,3vw,23px)}
+.pilot-hint{font-size:13px}
+.pilot-content .field-grid{gap:12px}
+.pilot-content form{min-width:0}

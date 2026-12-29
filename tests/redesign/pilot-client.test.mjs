@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createPilotClient,validateCompany,validateJob} from '../../redesign/pilot-client.mjs';
+import {PILOT_URL,PILOT_KEY} from '../../redesign/pilot-config.mjs';
+const id='10000000-0000-4000-8000-000000000001', jobId='20000000-0000-4000-8000-000000000001';
+const token='synthetic-test-access-token-never-persist';
+const response=(body,status=200)=>({ok:status<400,status,json:async()=>body});
+const company={company_name:'Fiktiv firma',cvr:'00000000',industry:'Tømrer',work_type:'Montering',description:'Fiktiv beskrivelse',city:'Testby',region:'Midtjylland',contact_email:'test@example.invalid',phone:'11111111',website:'',public_contact_consent:true,postal_code:'7500',hourly_price_dkk_incl_vat:'475',price_note:'',review_profile_url:'https://dk.trustpilot.com/review/example.invalid'};
+const job={title:'Fiktiv opgave',description:'En fiktiv prøveopgave',area:'7500',branch:'Tømrer',phone:'11111111',email:'',consent:true};
+test('pilot enforces input, real scope and consent',()=>{
+ assert.equal(validateCompany(company).hourly_price_dkk_incl_vat,475);
+ assert.throws(()=>validateCompany({...company,public_contact_consent:false}),/kontaktoplysninger/);
+ assert.throws(()=>validateCompany({...company,cvr:'abc'}),/CVR/);
+ assert.throws(()=>validateCompany({...company,review_profile_url:'https://trustpilot.com.attacker.invalid/review/a'}),/Trustpilot/);
+ assert.throws(()=>validateCompany({...company,hourly_price_dkk_incl_vat:'-1'}),/timepris/);
+ assert.equal(validateJob(job).consent,true);assert.throws(()=>validateJob({...job,consent:false}),/samtykke/);
+ assert.throws(()=>validateJob({...job,phone:'no'}),/telefonnummer/);
+});
+test('pilot client verifies Auth, uses only pilot URL, fixed scoped API and local logout',async()=>{
+ const calls=[];let clock=1000;
+ const cli=createPilotClient({now:()=>clock,fetcher:async(url,params)=>{
+  const u=new URL(url);assert.equal(u.origin,PILOT_URL);assert.equal(params.headers.apikey,PILOT_KEY);assert.equal(params.credentials,'omit');assert.equal(params.cache,'no-store');assert.equal(params.redirect,'error');
+  const body=params.body?JSON.parse(params.body):null;calls.push({path:u.pathname,method:params.method,body,auth:params.headers.Authorization});
+  if(u.pathname.endsWith('/token'))return response({access_token:token,expires_in:60,refresh_token:'ignored'});
+  if(u.pathname.endsWith('/user'))return response({id,email:'test@example.invalid',email_confirmed_at:'2026-12-29T00:00:00Z'});
+  if(u.pathname.endsWith('/kr_profiles'))return response([{user_id:id,account_type:'person',display_name:'Fiktiv'}]);
+  if(u.pathname.endsWith('/kr_publish_job_v1'))return response(jobId);
+  if(u.pathname.endsWith('/kr_my_jobs_v1'))return response([]);
+  if(u.pathname.endsWith('/logout'))return response(null,204);
+  throw Error('unhandled');
+ }});
+ await assert.rejects(cli.getProfile(),/Log ind igen/);
+ const u=await cli.signIn('test@example.invalid','synthetic-password');assert.equal(u.id,id);assert.deepEqual(Object.keys(cli.session()).sort(),['email','id']);
+ assert.equal(calls[0].auth,undefined);assert.equal(calls[1].auth,'Bearer '+token);
+ assert.equal((await cli.getProfile()).account_type,'person');
+ await cli.publishJob(job,jobId);const post=calls.find(x=>x.path.endsWith('kr_publish_job_v1'));
+ assert.equal(post.body.p_request_id,jobId);assert.equal(post.body.p_allow_verified_company_contact,true);assert.equal(post.body.p_email,null);assert.ok(!('customer_id' in post.body));
+ assert.equal((await cli.myJobs()).length,0);
+ clock+=61000;await assert.rejects(cli.myJobs(),/udløbet/);assert.equal(cli.session(),null);
+ await cli.signIn('test@example.invalid','synthetic-password');assert.equal(await cli.signOut(),true);assert.equal(cli.session(),null);
+ await assert.rejects(cli.myJobs(),/Log ind igen/);
+});
+test('verified identity is required and failed login never keeps a token',async()=>{
+ let num=0;const cli=createPilotClient({fetcher:async()=>++num===1?response({access_token:token,expires_in:60}):response({id,email:'test@example.invalid'})});
+ await assert.rejects(cli.signIn('test@example.invalid','synthetic-password'),/Bekræft/);assert.equal(cli.session(),null);await assert.rejects(cli.getProfile());
+});

@@ -1,0 +1,120 @@
+import {PILOT_URL,PILOT_KEY,PILOT_REDIRECT} from './pilot-config.mjs';
+import {BRANCHES,safeWebsite,safeReviewLink,validateDraft} from './model.mjs';
+export const REGIONS=['Hovedstaden','Sjælland','Syddanmark','Midtjylland','Nordjylland','Hele Danmark'];
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const emailPattern=/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
+const trim=v=>String(v??'').trim();
+const validEmail=v=>v.length<=254&&emailPattern.test(v);
+const validPhone=v=>/^[+0-9 ()-]{5,30}$/.test(v)&&v.replace(/[^0-9]/g,'').length>=5&&v.replace(/[^0-9]/g,'').length<=17;
+const companyFields='id,user_id,company_name,cvr,industry,work_type,description,city,region,contact_email,phone,website,public_contact_consent,approved,subscription_until,postal_code,hourly_price_dkk_incl_vat,price_note,review_profile_url';
+export class PilotError extends Error{constructor(message,code='API'){super(message);this.name='PilotError';this.code=code;}}
+export function validateCompany(input){
+ const v={company_name:trim(input.company_name),cvr:trim(input.cvr),industry:trim(input.industry),work_type:trim(input.work_type),description:trim(input.description),city:trim(input.city),region:trim(input.region),contact_email:trim(input.contact_email),phone:trim(input.phone),website:trim(input.website),public_contact_consent:input.public_contact_consent===true,postal_code:trim(input.postal_code)||null,hourly_price_dkk_incl_vat:trim(input.hourly_price_dkk_incl_vat)===''?null:Number(input.hourly_price_dkk_incl_vat),price_note:trim(input.price_note)||null,review_profile_url:trim(input.review_profile_url)||null};
+ if(v.company_name.length<2||v.company_name.length>160||!/^\d{8}$/.test(v.cvr)||!BRANCHES.includes(v.industry)||v.work_type.length<2||v.work_type.length>120||v.description.length>2000||v.city.length<2||v.city.length>120||!REGIONS.includes(v.region))throw new PilotError('Udfyld virksomhedens navn, CVR, branche, kompetencer, by og region.','VALIDATION');
+ if(!validEmail(v.contact_email)||!validPhone(v.phone))throw new PilotError('Angiv en gyldig offentlig e-mail og telefon.','VALIDATION');
+ if(v.website&&(v.website.length>300||!safeWebsite(v.website)))throw new PilotError('Hjemmesiden skal være en gyldig https-adresse.','VALIDATION');
+ if(v.postal_code&&!/^\d{4}$/.test(v.postal_code))throw new PilotError('Postnummer skal være fire cifre.','VALIDATION');
+ if(v.hourly_price_dkk_incl_vat!==null&&(!Number.isInteger(v.hourly_price_dkk_incl_vat)||v.hourly_price_dkk_incl_vat<1||v.hourly_price_dkk_incl_vat>100000))throw new PilotError('Vejledende timepris skal være et positivt heltal.','VALIDATION');
+ if((v.price_note?.length??0)>200)throw new PilotError('Prisnoten må være højst 200 tegn.','VALIDATION');
+ if(v.review_profile_url&&!safeReviewLink(v.review_profile_url))throw new PilotError('Anmeldelseslink skal være et gyldigt Trustpilot-profillink.','VALIDATION');
+ if(!v.public_contact_consent)throw new PilotError('Bekræft, at kontaktoplysningerne er beregnet til offentlig visning.','VALIDATION');
+ return v;
+}
+export function validateJob(input){
+ const d={title:trim(input.title),branch:trim(input.branch),description:trim(input.description),area:trim(input.area),work_type:trim(input.work_type),phone:trim(input.phone),email:trim(input.email),consent:input.consent===true};
+ const errors=validateDraft(d);if(d.work_type.length>160)errors.push('Specialet må være højst 160 tegn.');
+ if(!validPhone(d.phone))errors.push('Angiv et gyldigt telefonnummer.');
+ if(d.email&&!validEmail(d.email))errors.push('Angiv en gyldig e-mail eller lad feltet stå tomt.');
+ if(!d.consent)errors.push('Giv samtykke til kontakt fra godkendte virksomheder i din branche.');
+ if(errors.length)throw new PilotError(errors.join(' '),'VALIDATION');return d;
+}
+
+// No SDK storage, cookies, refresh token or password persistence. This client
+// receives only the public key for the isolated pilot and accepts no URL inputs.
+export function createPilotClient({fetcher=globalThis.fetch,now=()=>Date.now()}={}){
+ if(!/^https:\/\/vnsjcvjmrjzgyxnwauxk\.supabase\.co$/.test(PILOT_URL)||!/^sb_publishable_[A-Za-z0-9_-]+$/.test(PILOT_KEY))throw new Error('Pilotdatabasen er ikke konfigureret.');
+ let access=null,user=null,expires=0,epoch=0;
+ const clear=()=>{access=null;user=null;expires=0;epoch++};
+ function requireSession(){if(!access||!user||now()>=expires){clear();throw new PilotError('Din pilotsession er udløbet. Log ind igen.','AUTH')}return {access,user,epoch}}
+ async function request(path,{method='GET',body,bearer,prefer,auth=false,signal}={}){
+  if(typeof path!=='string'||!/^\/(?:auth|rest)\/v1\//.test(path)||path.includes('\\'))throw new PilotError('Ugyldig API-rute.');
+  const url=new URL(path,PILOT_URL);if(url.origin!==PILOT_URL)throw new PilotError('Ugyldig API-rute.');
+  const headers={apikey:PILOT_KEY,Accept:'application/json'};
+  if(body!==undefined)headers['Content-Type']='application/json';
+  if(prefer)headers.Prefer=prefer;
+  if(bearer)headers.Authorization='Bearer '+bearer;
+  let response;try{response=await fetcher(url.href,{method,headers,body:body===undefined?undefined:JSON.stringify(body),credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal})}catch{throw new PilotError('Forbindelsen til pilotdatabasen kunne ikke oprettes. Prøv igen.','NETWORK')}
+  if(!response.ok){
+   if(auth&&(response.status===401)){throw new PilotError('Log ind igen for at fortsætte.','AUTH')}
+   if(response.status===429)throw new PilotError('For mange forsøg. Vent lidt og prøv igen.','RATE');
+   throw new PilotError('Handlingen kunne ikke gennemføres. Kontrollér oplysningerne og prøv igen.','API');
+  }
+  if(response.status===204)return null;
+  try{return await response.json()}catch{throw new PilotError('Pilotdatabasen returnerede et uventet svar.','API')}
+ }
+ function query(path,params){return path+'?'+new URLSearchParams(params)}
+ async function authenticated(path,opts={}){
+  const session=requireSession();let result;try{result=await request(path,{...opts,bearer:session.access,auth:true})}catch(e){if(e.code==='AUTH'&&epoch===session.epoch)clear();throw e}
+  if(epoch!==session.epoch)throw new PilotError('Sessionen er ændret. Log ind igen.','AUTH');return result;
+ }
+ const table=(name,params)=>query('/rest/v1/'+name,params);
+ const array=x=>{if(!Array.isArray(x))throw new PilotError('Uventet datasvar.');return x};
+ const one=x=>{const a=array(x);if(a.length>1)throw new PilotError('Uventet datasvar.');return a[0]??null};
+ const rpc=(name,body={})=>authenticated('/rest/v1/rpc/'+name,{method:'POST',body});
+ const currentUser=()=>requireSession().user;
+ async function signIn(email,password){
+  email=trim(email);if(!validEmail(email)||typeof password!=='string'||!password)throw new PilotError('Indtast e-mail og adgangskode.','VALIDATION');
+  clear();const ticket=epoch;
+  let session;
+  try{session=await request('/auth/v1/token?grant_type=password',{method:'POST',body:{email,password}})}
+  catch(e){if(e.code==='API')throw new PilotError('Login mislykkedes. Kontrollér e-mail, adgangskode og mailbekræftelse.','LOGIN');throw e}
+  if(ticket!==epoch)throw new PilotError('Login blev afbrudt.','AUTH');
+  const token=session?.access_token;const sec=Number(session?.expires_in);
+  if(typeof token!=='string'||token.length<20||token.length>16000||!Number.isFinite(sec)||sec<=0)throw new PilotError('Ugyldigt login-svar.','LOGIN');
+  const verified=await request('/auth/v1/user',{bearer:token});
+  if(ticket!==epoch||typeof verified?.id!=='string'||!uuid.test(verified.id)||!verified.email_confirmed_at)throw new PilotError('Bekræft din e-mail før login.','LOGIN');
+  access=token;expires=now()+Math.min(sec,3600)*1000;user={id:verified.id,email:trim(verified.email)};return {...user};
+ }
+ async function signUp(email,password){
+  email=trim(email);if(!validEmail(email)||typeof password!=='string'||password.length<12)throw new PilotError('Brug en gyldig e-mail og mindst 12 tegn i adgangskoden.','VALIDATION');
+  await request(query('/auth/v1/signup',{redirect_to:PILOT_REDIRECT}),{method:'POST',body:{email,password}});
+  // Never consume an unverified redirect token or keep a signup response token.
+  return true;
+ }
+ async function signOut(){
+  const previous=access;clear();
+  if(!previous)return true;
+  try{await request('/auth/v1/logout?scope=local',{method:'POST',bearer:previous});return true}catch{return false}
+ }
+ async function getProfile(){
+  const u=currentUser();return one(await authenticated(table('kr_profiles',{select:'user_id,account_type,display_name',user_id:'eq.'+u.id,limit:'1'})));
+ }
+ async function createProfile(type,name){
+  const u=currentUser();name=trim(name);
+  if(!['person','company'].includes(type)||name.length<2||name.length>160)throw new PilotError('Vælg kontotype og skriv et navn på 2–160 tegn.','VALIDATION');
+  return one(await authenticated('/rest/v1/kr_profiles?select=user_id,account_type,display_name',{method:'POST',body:{user_id:u.id,account_type:type,display_name:name},prefer:'return=representation'}));
+ }
+ async function getCompany(){
+  const u=currentUser();return one(await authenticated(table('kr_service_listings',{select:companyFields,user_id:'eq.'+u.id,limit:'1'})));
+ }
+ async function saveCompany(input){
+  const u=currentUser(),v=validateCompany(input);
+  const old=await getCompany();
+  if(old){if(!uuid.test(old.id))throw new PilotError('Ugyldig profil.');return one(await authenticated(table('kr_service_listings',{id:'eq.'+old.id,user_id:'eq.'+u.id,select:companyFields}),{method:'PATCH',body:v,prefer:'return=representation'}))}
+  return one(await authenticated('/rest/v1/kr_service_listings?select='+encodeURIComponent(companyFields),{method:'POST',body:{...v,user_id:u.id},prefer:'return=representation'}));
+ }
+ async function withdrawCompany(id){
+  const u=currentUser();if(!uuid.test(id))throw new PilotError('Ugyldig profil.');
+  return one(await authenticated(table('kr_service_listings',{id:'eq.'+id,user_id:'eq.'+u.id,select:companyFields}),{method:'PATCH',body:{public_contact_consent:false},prefer:'return=representation'}));
+ }
+ async function publishJob(input,id){
+  const d=validateJob(input);if(typeof id!=='string'||!uuid.test(id))throw new PilotError('Ugyldigt opgave-ID.');
+  const result=await rpc('kr_publish_job_v1',{p_request_id:id,p_title:d.title,p_description:d.description,p_city:d.area,p_industry:d.branch,p_work_type:d.work_type,p_phone:d.phone,p_email:d.email||null,p_allow_verified_company_contact:true});
+  if(result!==id)throw new PilotError('Opgaven kunne ikke bekræftes. Se dine opgaver.');return result;
+ }
+ async function closeJob(id){if(!uuid.test(id))throw new PilotError('Ugyldigt opgave-ID.');return (await rpc('kr_close_job_v1',{p_job_id:id}))===true}
+ async function contact(id){if(!uuid.test(id))throw new PilotError('Ugyldigt opgave-ID.');return one(await rpc('kr_job_contact_v1',{p_job_id:id}))}
+ return {signIn,signUp,signOut,clear,getProfile,createProfile,getCompany,saveCompany,withdrawCompany,publishJob,closeJob,contact,
+  myJobs:async()=>array(await rpc('kr_my_jobs_v1')),relevantJobs:async()=>array(await rpc('kr_relevant_jobs_v1')),
+  dashboard:async()=>one(await rpc('kr_company_dashboard_v1')),session:()=>user?{...user}:null};
+}

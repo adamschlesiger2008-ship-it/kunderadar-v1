@@ -1,7 +1,7 @@
 import {BRANCHES,FEATURED,BUDGETS,SORTS,DEFAULT_FILTERS,DEMO_FIRMS,escapeHTML as e,filterFirms,fullNumber,safeWebsite,safeMail,safeTel,fetchPublicDirectory,validateDraft,routeFromHash} from './model.mjs';
 const main=document.getElementById('main-content');
-// Enable only on a verified database with proposed directory migration installed.
-const ENRICHED_DIRECTORY_ENABLED=false;
+// Verified schema in the isolated pilot project. Never write to production.
+const ENRICHED_DIRECTORY_ENABLED=true;
 const shapes={
  radar:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12 20 4M12 3v2M3 12h2"/><circle cx="12" cy="12" r="1"/>',
  hammer:'<path d="m15 12-8.5 8.5-3-3L12 9m2-5 2-2 6 6-2 2-2-2-3 3-5-5 3-3z"/>',
@@ -62,7 +62,7 @@ function search(){return `<div class="content">
  ${label('Timepris','budget',`<select id="budget" data-filter="budget">${options(BUDGETS,state.filters.budget)}</select>`)}
  ${label('Sortering','sort',`<select id="sort" data-filter="sort">${options(SORTS,state.filters.sort)}</select>`)}
  </div>
- <div class="mode-control" aria-label="Datakilde"><button type="button" class="button" data-mode="demo" aria-pressed="${state.mode==='demo'}">Eksempelvirksomheder</button><button type="button" class="button" data-mode="live" aria-pressed="${state.mode==='live'}">Rigtige virksomheder</button></div>
+ <div class="mode-control" aria-label="Datakilde"><button type="button" class="button" data-mode="demo" aria-pressed="${state.mode==='demo'}">Eksempelvirksomheder</button><button type="button" class="button" data-mode="live" aria-pressed="${state.mode==='live'}">Pilotvirksomheder</button></div>
  <p class="status" id="search-status" role="status" aria-live="polite"></p>
  <div class="company-list" id="company-list"></div>
  </div>`}
@@ -77,10 +77,10 @@ function card(f){
 }
 function updateSearch(){
  const list=document.getElementById('company-list'),status=document.getElementById('search-status');if(!list||!status)return;
- if(state.mode==='live'&&state.liveStatus==='loading'){status.textContent='Henter rigtige virksomhedsprofiler…';list.innerHTML='';return}
- if(state.mode==='live'&&state.liveStatus==='error'){status.textContent='Kunne ikke hente rigtige virksomheder. Ingen eksempeldata vises som erstatning.';list.innerHTML='<div class="card empty">'+icon('search')+'<h3>Forbindelsen kunne ikke etableres</h3><button class="button button-outline" data-retry type="button">Prøv igen</button></div>';return}
+ if(state.mode==='live'&&state.liveStatus==='loading'){status.textContent='Henter pilotvirksomheder…';list.innerHTML='';return}
+ if(state.mode==='live'&&state.liveStatus==='error'){status.textContent='Kunne ikke hente pilotvirksomheder. Ingen eksempeldata vises som erstatning.';list.innerHTML='<div class="card empty">'+icon('search')+'<h3>Forbindelsen kunne ikke etableres</h3><button class="button button-outline" data-retry type="button">Prøv igen</button></div>';return}
  const items=filterFirms(selectedFirms(),state.filters);
- status.textContent=state.mode==='demo'?items.length+' fiktive eksempelvirksomheder · priser og anmeldelser er demonstration.':items.length+' godkendte virksomheder matcher.'+(state.limited?' Visningen er begrænset til de første 500.':'')+(ENRICHED_DIRECTORY_ENABLED?' Oplyste priser er vejledende; ingen afstands- eller anmeldelsestal endnu.':' Pris-, afstands- og anmeldelsesdata er endnu ikke tilgængelige.');
+ status.textContent=state.mode==='demo'?items.length+' fiktive eksempelvirksomheder · priser og anmeldelser er demonstration.':items.length+' godkendte pilotvirksomheder matcher.'+(state.limited?' Visningen er begrænset til de første 500.':'')+(ENRICHED_DIRECTORY_ENABLED?' Oplyste priser er vejledende; ingen afstands- eller anmeldelsestal endnu.':' Pris-, afstands- og anmeldelsesdata er endnu ikke tilgængelige.');
  list.innerHTML=items.map(card).join('')||`<div class="card empty">${icon('search')}<h3>Ingen virksomheder matcher</h3><p>${state.mode==='demo'?'Prøv en anden branche eller søg i hele Danmark.':'Ingen aktive, godkendte virksomheder matcher endnu. Prøv en bredere søgning.'}</p><button class="button button-outline" data-reset type="button">Nulstil filtre</button></div>`;
 }
 async function loadLive(){
@@ -88,9 +88,9 @@ async function loadLive(){
  state.controller?.abort();const controller=new AbortController();state.controller=controller;
  state.live=[];state.liveStatus='loading';state.limited=false;updateSearch();
  try{
-  const {SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY}=await import('../auth-config.js');
+  const {PILOT_URL,PILOT_KEY}=await import('./pilot-config.mjs');
   if(ticket!==state.request||state.mode!=='live')return;
-  const result=await fetchPublicDirectory(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{signal:controller.signal,enriched:ENRICHED_DIRECTORY_ENABLED});
+  const result=await fetchPublicDirectory(PILOT_URL,PILOT_KEY,{signal:controller.signal,enriched:ENRICHED_DIRECTORY_ENABLED});
   if(ticket!==state.request||state.mode!=='live')return;
   state.live=result.firms;state.limited=result.limited;state.liveStatus='ready';updateSearch();
  }catch(error){if(ticket!==state.request||state.mode!=='live')return;state.live=[];state.liveStatus='error';updateSearch()}
@@ -119,18 +119,19 @@ function jobForm(){return `<div class="content">
  ${label('Beskriv opgaven','job-description',`<textarea id="job-description" name="description" rows="5" placeholder="Fortæl lidt om, hvad du ønsker at få lavet…" minlength="10" maxlength="2000" required>${e(state.draft.description)}</textarea>`)}
  ${label('By eller postnummer','job-area',`<input id="job-area" name="area" value="${e(state.draft.area)}" maxlength="120" required>`)}
  <button class="button full" type="submit">Se forhåndsvisning</button>
- <p id="draft-status" class="status" role="status"></p>
+ <p id="draft-status" class="status" role="status"></p><a class="button button-outline full" href="./pilot.html">Opret en rigtig prøveopgave med pilotkonto</a>
  </form><div class="job-preview" id="job-preview" hidden></div></div>`}
 const jobs=[['Privat opgave','Renovering af badeværelse','Holstebro','60.000–100.000 kr.'],['Privat opgave','Udskiftning af tag på villa','Herning','100.000–150.000 kr.'],['Offentligt udbud','Vedligeholdelse af kommunale bygninger','Midtjylland','Se udbudsmateriale']];
 function opportunities(){return `<div class="content">${heading('Find din næste opgave','Eksempler på private og offentlige opgaver')}
  ${notice('Fiktive eksempler. Rigtige kundeopgaver og TED-udbud frigives først efter adgangs- og datatest. Ingen rigtige kontaktoplysninger vises.')}
  ${jobs.map(([type,title,area,budget])=>`<article class="card"><span class="opportunity-label">${type} · Eksempel</span><h3>${title}</h3><p class="opportunity-meta">${icon('pin')} ${area}</p><strong>${budget}</strong></article>`).join('')}
- ${link('Gå til virksomhedsdashboard','dashboard','full')}</div>`}
+ ${link('Gå til virksomhedsdashboard','dashboard','full')}<a class="button button-outline full" href="./pilot.html">Se opgaver med din pilotkonto</a></div>`}
 function prices(){return `<div class="content">${heading('Din næste kunde er tættere på','Én enkel pris ved lanceringen.')}
  <section class="card plan"><h2>KundeRadar Introduktion</h2><div class="plan-price">299 kr. <small>/ md. ekskl. moms</small></div>
  <ul class="features">${['Offentlig virksomhedsprofil','Direkte kundehenvendelser','Private kundeopgaver','Offentlige udbud','14 dages gratis prøveperiode uden betalingskort','Ingen binding ved månedsbetaling','Ingen oprettelsesgebyrer','12 måneders prisgaranti'].map(f=>`<li>${icon('check')}${f}</li>`).join('')}</ul>
- ${link('Se eksempel på din virksomhedskonto','dashboard','full')}
- <small>Planlagt introduktionspris. Betaling og prøveadgang er ikke aktive i designpreview.</small></section>
+ <a class="button full" href="./pilot.html">Opret eller åbn pilotkonto</a>
+ ${link('Se eksempel på din virksomhedskonto','dashboard','button-outline full')}
+ <small>Planlagt introduktionspris. Afprøv gratis prøveadgang i pilotkontoen. Ingen betalinger.</small></section>
  <div class="section-heading"><h2>Planlagte fremtidige abonnementer</h2><p>Efter pilotfasen · Alle priser ekskl. moms</p></div>
  <div class="plan-grid">${[['Basis',199,1990],['Pro',399,3990],['Business',799,7990]].map(([n,p,y])=>`<div class="card mini-plan"><h3>${n}</h3><strong>${p} kr.</strong><small>Pr. måned</small><div class="rule"></div><small>${fullNumber(y)} kr. årligt</small></div>`).join('')}</div>
  </div>`}
@@ -143,8 +144,8 @@ function dashboard(){return `<div class="content">
  <h2>Nye forretningsmuligheder</h2><article class="card"><h3>Renovering af badeværelse</h3><small>Privat opgave · Holstebro · Eksempel</small><strong>60.000–100.000 kr.</strong></article>
  ${link('Se alle opgaver','find-udbud','full')}
  <div class="card"><div class="row"><h3>Dit abonnement</h3><span class="pill">Prøveperiode · Eksempel</span></div><p>11 dage tilbage</p>${link('Administrer abonnement','priser','button-outline full')}</div>
- <div class="notice">Dette dashboard bruger kun fiktive tal. Din eksisterende konto er separat og er tilknyttet den eksisterende database. Undlad at oprette rigtige kundeopgaver under designafprøvning. Ingen rigtige data eller betalinger er forbundet til eksempeldashboardet.</div>
- <a class="button button-outline full" href="../konto.html">Åbn eksisterende kontoside</a>
+ <div class="notice">Dette dashboard bruger kun fiktive tal. Åbn din pilotkonto for at se faktiske data fra den nye testdatabase. Ingen rigtige kundedata eller betalinger er forbundet til eksempeldashboardet.</div>
+ <a class="button full" href="./pilot.html">Åbn min pilotkonto</a>
  </div>`}
 const titles={forside:'KundeRadar – Find den rette virksomhed','find-virksomhed':'Find virksomhed | KundeRadar',virksomhed:'Virksomhedsprofil | KundeRadar','opret-opgave':'Opret opgave | KundeRadar','find-udbud':'Find udbud | KundeRadar',priser:'Priser | KundeRadar',dashboard:'Mit dashboard | KundeRadar'};
 function render({focus=true}={}){

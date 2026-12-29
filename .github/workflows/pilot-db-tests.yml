@@ -4,11 +4,13 @@ on:
     branches: [kunderadar-redesign-v1]
     paths:
       - "db/proposed/**"
+      - "db/pilot/**"
       - "tests/pilot-db/**"
       - ".github/workflows/pilot-db-tests.yml"
   pull_request:
     paths:
       - "db/proposed/**"
+      - "db/pilot/**"
       - "tests/pilot-db/**"
       - ".github/workflows/pilot-db-tests.yml"
 permissions:
@@ -52,3 +54,16 @@ jobs:
             -f tests/pilot-db/directory.sql \
             -f db/proposed/003_company_dashboard.sql \
             -f tests/pilot-db/dashboard.sql
+
+          # Second isolated database reproduces the actual pilot schema from scratch.
+          createdb kunderadar_pilot_fixture
+          PGDATABASE=kunderadar_pilot_fixture psql -v ON_ERROR_STOP=1 \
+            -f tests/pilot-db/bootstrap-auth.sql \
+            -f db/pilot/000_pilot_baseline.sql \
+            -f db/proposed/001_atomic_job_publish.sql \
+            -f db/proposed/002_directory_enrichment.sql \
+            -f db/proposed/003_company_dashboard.sql \
+            -f db/pilot/004_pilot_actions.sql \
+            -f db/pilot/verify_live.sql
+          PGDATABASE=kunderadar_pilot_fixture psql -v ON_ERROR_STOP=1 -c "select 1 / case when (select count(*) from auth.users) = 0 and (select count(*) from public.kr_jobs)=0 then 1 else 0 end as rollback_verified"
+          echo "PASS: full pilot schema, role isolation, trial, matching branch, contact, close, rollback"

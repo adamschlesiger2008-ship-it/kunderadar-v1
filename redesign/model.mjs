@@ -1,3 +1,4 @@
+import {PILOT_URL} from './pilot-config.mjs';
 export const BRANCHES = ['Tømrer','VVS','Mekaniker','Elektriker','Maler','Entreprenør','Ejendomsservice','Flytning','Gartner','Gulvlægger','IT og teknik','Murer','Rengøring','Tagdækker','Transport','Andet'];
 export const FEATURED = BRANCHES.slice(0,6);
 export const BUDGETS = ['Alle priser','Under 500 kr.','500 kr. og derover'];
@@ -63,7 +64,7 @@ export function safeTel(value){
 }
 export function fullNumber(n){return Number(n).toLocaleString('da-DK')}
 export function publicDirectoryUrl(base,now=new Date(),enriched=false){
-  if(base!=='https://tsajidpnipailnehjtsv.supabase.co')throw new Error('Ukendt databasetilknytning');
+  if(base!==PILOT_URL)throw new Error('Ukendt databasetilknytning');
   const url=new URL(enriched?'/rest/v1/kr_directory_v1':'/rest/v1/kr_service_listings',base);
   const fields='id,company_name,industry,work_type,description,city,region,contact_email,phone,website,approved,subscription_until'+(enriched?',postal_code,hourly_price_dkk_incl_vat,price_note,review_profile_url':'');
   url.search=new URLSearchParams({select:fields,approved:'eq.true',subscription_until:'gt.'+now.toISOString(),order:'company_name.asc,id.asc',limit:'500'});

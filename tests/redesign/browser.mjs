@@ -30,7 +30,7 @@ try{
  const context=await browser.newContext({viewport:{width:390,height:844}});
  const page=await context.newPage();let writes=0,mode='ok';
  page.on('request',req=>{if(!['GET','HEAD','OPTIONS'].includes(req.method()))writes++});
- await page.route('https://tsajidpnipailnehjtsv.supabase.co/rest/v1/**',async route=>{
+ await page.route('https://vnsjcvjmrjzgyxnwauxk.supabase.co/rest/v1/**',async route=>{
   if(route.request().method()==='OPTIONS')return route.fulfill({status:200,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'apikey,accept','access-control-allow-methods':'GET,OPTIONS'}});
   if(mode==='error')return route.fulfill({status:500,headers:{'access-control-allow-origin':'*'},body:'{}'});
   return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify([{id:'synthetic-real',company_name:'<img src=x onerror=alert(1)> Testfirma',industry:'Tømrer',city:'Holstebro',region:'Midtjylland',work_type:'Montering',approved:true,subscription_until:'2099-12-01T00:00:00Z',description:'En testprofil'}])});
@@ -48,14 +48,14 @@ try{
  await page.getByRole('button',{name:'Se forhåndsvisning'}).click();
  assert.match(await page.locator('#job-preview').innerText(),/ikke offentliggjort/);
  await page.getByRole('link',{name:'Find virksomhed',exact:true}).click();
- await page.getByRole('button',{name:'Rigtige virksomheder'}).click();
- await page.getByText('1 godkendte virksomheder matcher.',{exact:false}).waitFor();
+ await page.getByRole('button',{name:'Pilotvirksomheder'}).click();
+ await page.getByText('1 godkendte pilotvirksomheder matcher.',{exact:false}).waitFor();
  assert.equal(await page.locator('.company-list .firm-top').count(),1);
  assert.match(await page.locator('.company-list').innerText(),/Kontakt for pris/);
  assert.equal(await page.locator('.company-list img').count(),0);
  assert.equal(await page.locator('.company-list .stars').count(),0);
  mode='error';
- await page.getByRole('button',{name:'Rigtige virksomheder'}).click();
+ await page.getByRole('button',{name:'Pilotvirksomheder'}).click();
  await page.getByRole('button',{name:'Prøv igen'}).waitFor();
  assert.equal(await page.locator('.company-list .firm-top').count(),0);
  assert.equal(writes,0);

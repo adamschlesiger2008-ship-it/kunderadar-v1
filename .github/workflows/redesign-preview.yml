@@ -32,6 +32,8 @@ jobs:
         run: |
           node --check redesign/app.mjs
           node --check redesign/model.mjs
+          node --check redesign/pilot-client.mjs
+          node --check redesign/pilot-ui.mjs
           node --test tests/redesign/*.test.mjs
           node scripts/build-pages.mjs
       - name: Browser tool (test only)
@@ -48,6 +50,10 @@ jobs:
           trap 'kill "$server" 2>/dev/null || true' EXIT
           for i in {1..20}; do curl -fsS http://127.0.0.1:8765/redesign/ >/dev/null && break; sleep 1; done
           node tests/redesign/browser.mjs
+          node tests/redesign/pilot-browser.mjs
+      - name: Live isolated pilot public settings and directory smoke
+        if: github.event_name == 'push'
+        run: node tests/redesign/pilot-smoke.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

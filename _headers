@@ -4,4 +4,4 @@
   Referrer-Policy: no-referrer
   Permissions-Policy: geolocation=(), camera=(), microphone=()
   Cache-Control: no-store
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://tsajidpnipailnehjtsv.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://vnsjcvjmrjzgyxnwauxk.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'

@@ -18,16 +18,16 @@ test('real rows never inherit demo rating, price or distance; only active rows a
  assert.equal(filterFirms([f],{...DEFAULT_FILTERS,branch:'Mekaniker',budget:'Under 500 kr.'}).length,0);
 });
 test('read-only public API uses bounded select and filters; does not attach user token or cookies',async()=>{
- const result=await fetchPublicDirectory('https://tsajidpnipailnehjtsv.supabase.co','sb_publishable_fake',{now,fetcher:async(url,params)=>{
+ const result=await fetchPublicDirectory('https://vnsjcvjmrjzgyxnwauxk.supabase.co','sb_publishable_fake',{now,fetcher:async(url,params)=>{
   const u=new URL(url);assert.equal(u.pathname,'/rest/v1/kr_service_listings');assert.equal(u.searchParams.get('approved'),'eq.true');assert.equal(u.searchParams.get('limit'),'500');assert.equal(params.method,'GET');assert.equal(params.credentials,'omit');assert.ok(!params.headers.Authorization);assert.equal(u.searchParams.get('select').includes('user_id'),false);
   return {ok:true,json:async()=>[sample,{...sample,id:'bad',approved:false}]};
  }});
  assert.equal(result.firms.length,1);assert.equal(result.limited,false);
- await assert.rejects(fetchPublicDirectory('https://tsajidpnipailnehjtsv.supabase.co','sb_secret_bad',{now}),/offentlig/);
+ await assert.rejects(fetchPublicDirectory('https://vnsjcvjmrjzgyxnwauxk.supabase.co','sb_secret_bad',{now}),/offentlig/);
  assert.throws(()=>publicDirectoryUrl('https://wrong.example',now),/Ukendt/);
 });
 test('API failure does not fall back to examples',async()=>{
- await assert.rejects(fetchPublicDirectory('https://tsajidpnipailnehjtsv.supabase.co','sb_publishable_fake',{now,fetcher:async()=>({ok:false})}),/kunne ikke/);
+ await assert.rejects(fetchPublicDirectory('https://vnsjcvjmrjzgyxnwauxk.supabase.co','sb_publishable_fake',{now,fetcher:async()=>({ok:false})}),/kunne ikke/);
 });
 test('escaped untrusted content, safe contact links',()=>{
  assert.equal(escapeHTML('<script>"&'), '&lt;script&gt;&quot;&amp;');
@@ -44,7 +44,7 @@ test('job draft validation and route parsing',()=>{
 
 test('enriched directory supports owner-supplied price, postal code and review link without fabricating a score',async()=>{
  const actual={...sample,postal_code:'7500',hourly_price_dkk_incl_vat:480,price_note:'Vejledende pris',review_profile_url:'https://dk.trustpilot.com/review/example.invalid'};
- const result=await fetchPublicDirectory('https://tsajidpnipailnehjtsv.supabase.co','sb_publishable_fake',{now,enriched:true,fetcher:async(url,params)=>{
+ const result=await fetchPublicDirectory('https://vnsjcvjmrjzgyxnwauxk.supabase.co','sb_publishable_fake',{now,enriched:true,fetcher:async(url,params)=>{
   const u=new URL(url);assert.equal(u.pathname,'/rest/v1/kr_directory_v1');
   for(const key of ['postal_code','hourly_price_dkk_incl_vat','price_note','review_profile_url'])assert.ok(u.searchParams.get('select').includes(key));
   assert.equal(u.searchParams.get('select').includes('user_id'),false);assert.equal(params.method,'GET');

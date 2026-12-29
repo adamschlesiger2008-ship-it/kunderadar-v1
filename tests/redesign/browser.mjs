@@ -33,7 +33,7 @@ try{
  await page.route('https://vnsjcvjmrjzgyxnwauxk.supabase.co/rest/v1/**',async route=>{
   if(route.request().method()==='OPTIONS')return route.fulfill({status:200,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'apikey,accept','access-control-allow-methods':'GET,OPTIONS'}});
   if(mode==='error')return route.fulfill({status:500,headers:{'access-control-allow-origin':'*'},body:'{}'});
-  return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify([{id:'synthetic-real',company_name:'<img src=x onerror=alert(1)> Testfirma',industry:'Tømrer',city:'Holstebro',region:'Midtjylland',work_type:'Montering',approved:true,subscription_until:'2099-12-01T00:00:00Z',description:'En testprofil'}])});
+  return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify([{id:'10000000-0000-4000-8000-000000000011',company_name:'<img src=x onerror=alert(1)> Testfirma',industry:'Tømrer',city:'Holstebro',region:'Midtjylland',work_type:'Montering',approved:true,subscription_until:'2099-12-01T00:00:00Z',description:'En testprofil',review_profile_url:'https://dk.trustpilot.com/review/example.invalid'}])});
  });
  await page.goto(base);await page.getByRole('button',{name:'Tømrer',exact:true}).click();
  await page.locator('.company-list .card').first().waitFor();
@@ -54,6 +54,9 @@ try{
  assert.match(await page.locator('.company-list').innerText(),/Kontakt for pris/);
  assert.equal(await page.locator('.company-list img').count(),0);
  assert.equal(await page.locator('.company-list .stars').count(),0);
+ assert.equal(await page.locator('#sort').inputValue(),'Navn A-Å');
+ assert.equal(await page.locator('#sort option').count(),2);
+ assert.equal(await page.getByRole('link',{name:'Se Trustpilot-anmeldelser'}).getAttribute('href'),'https://dk.trustpilot.com/review/example.invalid');
  mode='error';
  await page.getByRole('button',{name:'Pilotvirksomheder'}).click();
  await page.getByRole('button',{name:'Prøv igen'}).waitFor();

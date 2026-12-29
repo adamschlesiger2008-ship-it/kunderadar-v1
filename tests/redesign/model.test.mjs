@@ -8,13 +8,14 @@ test('reference search, rating and price order',()=>{
  assert.equal(filterFirms(DEMO_FIRMS,{...DEFAULT_FILTERS,area:'Hele Danmark',branch:'Entreprenør'}).length,1);
 });
 const now=new Date('2026-12-28T12:00:00Z');
-const sample={id:'a',company_name:'Test',industry:'Automekaniker',city:'Holstebro',description:'Test',approved:true,subscription_until:'2027-01-01T00:00:00Z',rating:5,price:200};
+const sample={id:'10000000-0000-4000-8000-000000000001',company_name:'Test',industry:'Automekaniker',city:'Holstebro',description:'Test',approved:true,subscription_until:'2027-01-01T00:00:00Z',rating:5,price:200};
 test('real rows never inherit demo rating, price or distance; only active rows accepted',()=>{
  const f=normalizePublicListing(sample,+now);assert.equal(f.branch,'Mekaniker');assert.equal(f.rating,null);assert.equal(f.price,null);assert.equal(f.dist,null);assert.equal(f.demo,false);
  assert.equal(normalizePublicListing({...sample,approved:false},+now),null);
  assert.equal(normalizePublicListing({...sample,subscription_until:now.toISOString()},+now),null);
  assert.equal(normalizePublicListing({...sample,subscription_until:'not-a-date'},+now),null);
  assert.equal(normalizePublicListing({...sample,company_name:''},+now),null);
+ assert.equal(normalizePublicListing({...sample,id:'vestjysk'},+now),null);
  assert.equal(filterFirms([f],{...DEFAULT_FILTERS,branch:'Mekaniker',budget:'Under 500 kr.'}).length,0);
 });
 test('read-only public API uses bounded select and filters; does not attach user token or cookies',async()=>{
@@ -54,6 +55,7 @@ test('enriched directory supports owner-supplied price, postal code and review l
  assert.equal(f.reviewLink,'https://dk.trustpilot.com/review/example.invalid');
  assert.equal(filterFirms([f],{...DEFAULT_FILTERS,branch:'Mekaniker',area:'7500',budget:'Under 500 kr.'}).length,1);
  for(const bad of ['https://trustpilot.com.attacker.invalid/review/example.invalid','http://dk.trustpilot.com/review/example.invalid','https://dk.trustpilot.com/review/example.invalid?tracking=x','https://user@trustpilot.com/review/example.invalid'])assert.equal(safeReviewLink(bad),null);
+ assert.equal(filterFirms([f],{...DEFAULT_FILTERS,branch:'Mekaniker',area:'7500 Holstebro',sort:'Navn A-Å'}).length,1);
  const invalid=normalizePublicListing({...sample,postal_code:'abc',hourly_price_dkk_incl_vat:-1,review_profile_url:'javascript:alert(1)'},+now);
  assert.equal(invalid.price,null);assert.equal(invalid.postal,null);assert.equal(invalid.reviewLink,null);
 });

@@ -4,6 +4,7 @@ export const BRANCHES = ['Tømrer','VVS','Mekaniker','Elektriker','Maler','Entre
 export const FEATURED = BRANCHES.slice(0,6);
 export const BUDGETS = ['Alle priser','Under 500 kr.','500 kr. og derover'];
 export const SORTS = ['Bedste match','Laveste pris','Afstand'];
+export const PILOT_SORTS = ['Navn A-Å','Laveste pris'];
 export const DEFAULT_FILTERS = Object.freeze({branch:'Tømrer',area:'Holstebro',budget:'Alle priser',sort:'Bedste match'});
 const demo = (id,name,branch,city,postal,dist,rating,reviews,price,special) => Object.freeze({id,name,branch,city,postal,dist,rating,reviews,price,special,description:'Vi hjælper private og erhvervskunder med kvalitetsarbejde og løsninger tilpasset deres behov.',demo:true});
 export const DEMO_FIRMS = Object.freeze([
@@ -24,7 +25,7 @@ export function filterFirms(firms, filters) {
   const national=!area||['hele danmark','danmark','dk'].includes(area);
   const result=firms.filter(f=>{
     if(b&&b!=='alle brancher'&&norm(f.branch)!==b)return false;
-    if(!national&&![f.city,f.region,f.postal].some(x=>norm(x).includes(area)))return false;
+    if(!national&&![f.city,f.region,f.postal,[f.postal,f.city].filter(Boolean).join(' ')].some(x=>norm(x).includes(area)))return false;
     if(filters.budget!=='Alle priser'){
       if(!Number.isFinite(f.price))return false;
       if(filters.budget==='Under 500 kr.' && f.price>=500)return false;
@@ -36,12 +37,13 @@ export function filterFirms(firms, filters) {
   return result.sort((a,b)=>{
     if(filters.sort==='Laveste pris')return (val(a.price)-val(b.price))||a.name.localeCompare(b.name,'da');
     if(filters.sort==='Afstand')return (val(a.dist)-val(b.dist))||a.name.localeCompare(b.name,'da');
+    if(filters.sort==='Navn A-Å')return a.name.localeCompare(b.name,'da');
     return ((b.rating??-1)-(a.rating??-1))||((b.reviews??0)-(a.reviews??0))||a.name.localeCompare(b.name,'da');
   });
 }
 export function normalizePublicListing(row, now=Date.now()){
   if(!row||row.approved!==true||!Number.isFinite(Date.parse(row.subscription_until))||Date.parse(row.subscription_until)<=now)return null;
-  if(typeof row.id!=='string'||!row.id||typeof row.company_name!=='string'||!row.company_name.trim())return null;
+  if(!isListingId(row.id)||typeof row.company_name!=='string'||!row.company_name.trim())return null;
   const text=(x)=>typeof x==='string'?x.trim():'';
   return {id:row.id,name:text(row.company_name),branch:formatBranch(row.industry),city:text(row.city),region:text(row.region),
     special:text(row.work_type),description:text(row.description),phone:text(row.phone),email:text(row.contact_email),website:text(row.website),

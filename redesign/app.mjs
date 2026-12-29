@@ -1,4 +1,4 @@
-import {BRANCHES,FEATURED,BUDGETS,SORTS,DEFAULT_FILTERS,DEMO_FIRMS,escapeHTML as e,filterFirms,fullNumber,safeWebsite,safeMail,safeTel,fetchPublicDirectory,fetchPublicListing,isListingId,validateDraft,routeFromHash} from './model.mjs';
+import {BRANCHES,FEATURED,BUDGETS,SORTS,PILOT_SORTS,DEFAULT_FILTERS,DEMO_FIRMS,escapeHTML as e,filterFirms,fullNumber,safeWebsite,safeMail,safeTel,fetchPublicDirectory,fetchPublicListing,isListingId,validateDraft,routeFromHash} from './model.mjs';
 const main=document.getElementById('main-content');
 // Verified schema in the isolated pilot project. Never write to production.
 const ENRICHED_DIRECTORY_ENABLED=true;
@@ -28,7 +28,7 @@ const shapes={
 function icon(name){return '<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" focusable="false">'+(shapes[name]||shapes.building)+'</svg></span>'}
 const categoryIcons={Tømrer:'hammer',VVS:'wrench',Mekaniker:'car',Elektriker:'zap',Maler:'paint',Entreprenør:'hardhat'};
 document.querySelectorAll('[data-icon]').forEach(x=>x.innerHTML=icon(x.dataset.icon));
-const liveFilters=()=>({branch:'Alle brancher',area:'Hele Danmark',budget:'Alle priser',sort:'Bedste match'});
+const liveFilters=()=>({branch:'Alle brancher',area:'Hele Danmark',budget:'Alle priser',sort:'Navn A-Å'});
 const initialLive=new URLSearchParams(location.search).get('catalog')==='pilot';
 const state={filters:initialLive?liveFilters():{...DEFAULT_FILTERS},mode:initialLive?'live':'demo',live:[],limited:false,liveStatus:'idle',request:0,controller:null,route:{page:'forside'},draft:{title:'',branch:'Tømrer',description:'',area:'Holstebro'},target:null,profileLookup:null,profileController:null};
 const selectedFirms=()=>state.mode==='demo'?DEMO_FIRMS:state.live.filter(f=>f.expiresAt>Date.now());
@@ -62,7 +62,7 @@ function search(){return `<div class="content">
  ${label('Branche','branch',`<select id="branch" data-filter="branch">${options(['Alle brancher',...BRANCHES],state.filters.branch)}</select>`)}
  ${label('Område','area',`<input id="area" data-filter="area" value="${e(state.filters.area)}" placeholder="By, postnummer eller hele Danmark" maxlength="120">`)}
  ${label('Timepris','budget',`<select id="budget" data-filter="budget">${options(BUDGETS,state.filters.budget)}</select>`)}
- ${label('Sortering','sort',`<select id="sort" data-filter="sort">${options(SORTS,state.filters.sort)}</select>`)}
+ ${label('Sortering','sort',`<select id="sort" data-filter="sort">${options(state.mode==='live'?PILOT_SORTS:SORTS,state.filters.sort)}</select>`)}
  </div>
  <div class="mode-control" aria-label="Datakilde"><button type="button" class="button" data-mode="demo" aria-pressed="${state.mode==='demo'}">Eksempelvirksomheder</button><button type="button" class="button" data-mode="live" aria-pressed="${state.mode==='live'}">Pilotvirksomheder</button></div>
  <p class="status" id="search-status" role="status" aria-live="polite"></p>
@@ -71,7 +71,7 @@ function search(){return `<div class="content">
 function card(f){
  const meta=f.demo?`${e(f.branch)} · ${f.dist} km væk`:[f.branch,[f.postal,f.city].filter(Boolean).join(' '),f.region].filter(Boolean).map(e).join(' · ');
  return `<article class="card">
-  <div class="firm-top"><span class="icon-tile">${icon(categoryIcons[f.branch]||'building')}</span><div class="firm-info"><h3>${e(f.name)}</h3><p class="firm-meta">${meta}</p>${f.demo?`<div class="rating"><span class="stars" aria-hidden="true">★★★★★</span><strong aria-label="Bedømmelse ${e(f.rating)} af 5">${fullNumber(f.rating)}</strong><small>(${f.reviews} anmeldelser)</small></div>`:'<small>Ingen anmeldelsesdata endnu</small>'}</div></div>
+  <div class="firm-top"><span class="icon-tile">${icon(categoryIcons[f.branch]||'building')}</span><div class="firm-info"><h3>${e(f.name)}</h3><p class="firm-meta">${meta}</p>${f.demo?`<div class="rating"><span class="stars" aria-hidden="true">★★★★★</span><strong aria-label="Bedømmelse ${e(f.rating)} af 5">${fullNumber(f.rating)}</strong><small>(${f.reviews} anmeldelser)</small></div>`:(f.reviewLink?`<small><a class="review-link" href="${e(f.reviewLink)}" target="_blank" rel="noopener noreferrer">Se Trustpilot-anmeldelser</a> · Virksomhedens link</small>`:'<small>Ingen anmeldelsesdata endnu</small>')}</div></div>
   ${f.demo?`<span class="verification">${icon('shield')} CVR-verificeret · Eksempel</span>`:'<span class="verification">Godkendt virksomhedsprofil</span>'}
   <p class="firm-body">${e(f.special||f.description||'Ingen beskrivelse tilgængelig.')}</p>
   <div class="firm-bottom"><div class="price"><small>${Number.isFinite(f.price)?'Vejledende timepris inkl. moms':'Timepris'}</small><strong>${Number.isFinite(f.price)?fullNumber(f.price)+' kr.':'Kontakt for pris'}</strong></div>${link('Se profil','virksomhed/'+encodeURIComponent(f.id))}</div>
@@ -82,7 +82,7 @@ function updateSearch(){
  if(state.mode==='live'&&state.liveStatus==='loading'){status.textContent='Henter pilotvirksomheder…';list.innerHTML='';return}
  if(state.mode==='live'&&state.liveStatus==='error'){status.textContent='Kunne ikke hente pilotvirksomheder. Ingen eksempeldata vises som erstatning.';list.innerHTML='<div class="card empty">'+icon('search')+'<h3>Forbindelsen kunne ikke etableres</h3><button class="button button-outline" data-retry type="button">Prøv igen</button></div>';return}
  const items=filterFirms(selectedFirms(),state.filters);
- status.textContent=state.mode==='demo'?items.length+' fiktive eksempelvirksomheder · priser og anmeldelser er demonstration.':items.length+' godkendte pilotvirksomheder matcher.'+(state.limited?' Visningen er begrænset til de første 500.':'')+(ENRICHED_DIRECTORY_ENABLED?' Oplyste priser er vejledende; ingen afstands- eller anmeldelsestal endnu.':' Pris-, afstands- og anmeldelsesdata er endnu ikke tilgængelige.');
+ status.textContent=state.mode==='demo'?items.length+' fiktive eksempelvirksomheder · priser og anmeldelser er demonstration.':items.length+' godkendte pilotvirksomheder matcher.'+(state.limited?' Visningen er begrænset til de første 500.':'')+(ENRICHED_DIRECTORY_ENABLED?' Oplyste priser er vejledende. Sortering efter afstand og anmeldelser afventer data.':' Pris-, afstands- og anmeldelsesdata er endnu ikke tilgængelige.');
  list.innerHTML=items.map(card).join('')||`<div class="card empty">${icon('search')}<h3>Ingen virksomheder matcher</h3><p>${state.mode==='demo'?'Prøv en anden branche eller søg i hele Danmark.':'Ingen aktive, godkendte virksomheder matcher endnu. Prøv en bredere søgning.'}</p><button class="button button-outline" data-reset type="button">Nulstil filtre</button></div>`;
 }
 async function loadLive(){
@@ -192,7 +192,7 @@ function switchMode(mode){
  main.innerHTML=search();updateSearch();if(mode==='live')void loadLive();
  document.querySelector('[data-mode="'+mode+'"]')?.focus();
 }
-function resetFilters(){state.filters=state.mode==='demo'?{...DEFAULT_FILTERS,branch:'Alle brancher',area:'Hele Danmark'}:{branch:'Alle brancher',area:'Hele Danmark',budget:'Alle priser',sort:'Bedste match'};main.innerHTML=search();updateSearch();document.getElementById('branch')?.focus()}
+function resetFilters(){state.filters=state.mode==='demo'?{...DEFAULT_FILTERS,branch:'Alle brancher',area:'Hele Danmark'}:liveFilters();main.innerHTML=search();updateSearch();document.getElementById('branch')?.focus()}
 main.addEventListener('click',event=>{
  const btn=event.target.closest('button');if(!btn)return;
  if(btn.dataset.branch){state.filters={...DEFAULT_FILTERS,branch:btn.dataset.branch,area:state.mode==='live'?'Hele Danmark':(btn.dataset.branch==='Entreprenør'?'Hele Danmark':'Holstebro')};location.hash='find-virksomhed'}

@@ -62,3 +62,5 @@ Den live REST smoke tester kun katalog og offentlige Auth-settings, ikke signup/
 
 ### Verificeret virksomhed og branche
 Migration 007 kræver ny manuel godkendelse ved ændring af branche, navn eller CVR og bevarer den oprindelige prøveperiode for samme CVR. En serverstyret, tilfældig identitetsversion ændres ved CVR-skift. Direkte forespørgsler er bundet til modtagerens identitetsversion, så en ny juridisk enhed ikke kan overtage den gamle virksomheds kontaktoplysninger. Identitetsversionen vises ikke i det offentlige katalog, og virksomheden kan ikke selv ændre den.
+
+Pilotkataloget sorterer efter navn eller oplyst timepris, indtil egentlige afstands- og anmeldelsesdata er tilgængelige. Et gyldigt virksomhedsejet Trustpilot-profillink vises også på resultatkortet, uden at opfinde en score eller antallet af anmeldelser.

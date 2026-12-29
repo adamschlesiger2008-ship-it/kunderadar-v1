@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_FILTERS,DEMO_FIRMS,filterFirms,normalizePublicListing,fetchPublicDirectory,publicDirectoryUrl,escapeHTML,safeWebsite,safeReviewLink,safeMail,safeTel,validateDraft,routeFromHash} from '../../redesign/model.mjs';
+import {DEFAULT_FILTERS,DEMO_FIRMS,filterFirms,normalizePublicListing,fetchPublicDirectory,fetchPublicListing,publicDirectoryUrl,escapeHTML,safeWebsite,safeReviewLink,safeMail,safeTel,validateDraft,routeFromHash} from '../../redesign/model.mjs';
 test('reference search, rating and price order',()=>{
  assert.deepEqual(filterFirms(DEMO_FIRMS,DEFAULT_FILTERS).map(f=>f.id),['vestjysk','midtjysk','holstebro']);
  assert.deepEqual(filterFirms(DEMO_FIRMS,{...DEFAULT_FILTERS,sort:'Laveste pris',budget:'Under 500 kr.'}).map(f=>f.id),['holstebro','vestjysk']);
@@ -56,4 +56,20 @@ test('enriched directory supports owner-supplied price, postal code and review l
  for(const bad of ['https://trustpilot.com.attacker.invalid/review/example.invalid','http://dk.trustpilot.com/review/example.invalid','https://dk.trustpilot.com/review/example.invalid?tracking=x','https://user@trustpilot.com/review/example.invalid'])assert.equal(safeReviewLink(bad),null);
  const invalid=normalizePublicListing({...sample,postal_code:'abc',hourly_price_dkk_incl_vat:-1,review_profile_url:'javascript:alert(1)'},+now);
  assert.equal(invalid.price,null);assert.equal(invalid.postal,null);assert.equal(invalid.reviewLink,null);
+});
+
+test('single-profile link is bounded, anonymous, exact and active',async()=>{
+ const id='20000000-0000-4000-8000-000000000001',base='https://vnsjcvjmrjzgyxnwauxk.supabase.co',key='sb_publishable_fake';
+ const firm=await fetchPublicListing(base,key,id,{now,fetcher:async(url,params)=>{
+  const u=new URL(url);assert.equal(u.origin,base);assert.equal(u.pathname,'/rest/v1/kr_directory_v1');
+  assert.equal(u.searchParams.get('id'),'eq.'+id);assert.equal(u.searchParams.get('limit'),'1');
+  assert.ok(!u.searchParams.get('select').includes('user_id'));assert.ok(!params.headers.Authorization);
+  assert.equal(params.credentials,'omit');assert.equal(params.redirect,'error');
+  return {ok:true,json:async()=>[{...sample,id}]};
+ }});
+ assert.equal(firm.id,id);assert.equal(firm.demo,false);
+ await assert.rejects(fetchPublicListing(base,key,'x',{now,fetcher:async()=>{throw Error('must not fetch')}}),/Ugyldig/);
+ assert.equal(await fetchPublicListing(base,key,id,{now,fetcher:async()=>({ok:true,json:async()=>[]})}),null);
+ assert.equal(await fetchPublicListing(base,key,id,{now,fetcher:async()=>({ok:true,json:async()=>[{...sample,id,approved:false}]})}),null);
+ await assert.rejects(fetchPublicListing(base,key,id,{now,fetcher:async()=>({ok:true,json:async()=>[sample]})}),/Uventet/);
 });

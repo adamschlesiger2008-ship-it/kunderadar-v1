@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createPilotClient,validateCompany,validateJob} from '../../redesign/pilot-client.mjs';
+import {createPilotClient,validateCompany,validateJob,validateInquiry} from '../../redesign/pilot-client.mjs';
 import {PILOT_URL,PILOT_KEY} from '../../redesign/pilot-config.mjs';
 const id='10000000-0000-4000-8000-000000000001', jobId='20000000-0000-4000-8000-000000000001';
 const token='synthetic-test-access-token-never-persist';
@@ -15,6 +15,7 @@ test('pilot enforces input, real scope and consent',()=>{
  assert.throws(()=>validateCompany({...company,hourly_price_dkk_incl_vat:'-1'}),/timepris/);
  assert.equal(validateJob(job).consent,true);assert.throws(()=>validateJob({...job,consent:false}),/samtykke/);
  assert.throws(()=>validateJob({...job,phone:'no'}),/telefonnummer/);
+ assert.throws(()=>validateInquiry({...job,consent:false}),/samtykke/);assert.equal(validateInquiry(job).consent,true);assert.ok(!('branch' in validateInquiry(job)));
 });
 test('pilot client verifies Auth, uses only pilot URL, fixed scoped API and local logout',async()=>{
  const calls=[];let clock=1000;
@@ -26,6 +27,10 @@ test('pilot client verifies Auth, uses only pilot URL, fixed scoped API and loca
   if(u.pathname.endsWith('/kr_profiles'))return response([{user_id:id,account_type:'person',display_name:'Fiktiv'}]);
   if(u.pathname.endsWith('/kr_publish_job_v1'))return response(jobId);
   if(u.pathname.endsWith('/kr_my_jobs_v1'))return response([]);
+  if(u.pathname.endsWith('/kr_create_inquiry_v1'))return response(jobId);
+  if(u.pathname.endsWith('/kr_my_inquiries_v1'))return response([]);
+  if(u.pathname.endsWith('/kr_company_inquiry_count_v1'))return response(0);
+  if(u.pathname.endsWith('/kr_close_inquiry_v1'))return response(true);
   if(u.pathname.endsWith('/logout'))return response(null,204);
   throw Error('unhandled');
  }});
@@ -36,6 +41,11 @@ test('pilot client verifies Auth, uses only pilot URL, fixed scoped API and loca
  await cli.publishJob(job,jobId);const post=calls.find(x=>x.path.endsWith('kr_publish_job_v1'));
  assert.equal(post.body.p_request_id,jobId);assert.equal(post.body.p_allow_verified_company_contact,true);assert.equal(post.body.p_email,null);assert.ok(!('customer_id' in post.body));
  assert.equal((await cli.myJobs()).length,0);
+ const firmId='30000000-0000-4000-8000-000000000001';
+ await cli.createInquiry(job,firmId,jobId);const inquiry=calls.find(x=>x.path.endsWith('kr_create_inquiry_v1'));
+ assert.equal(inquiry.body.p_listing_id,firmId);assert.equal(inquiry.body.p_request_id,jobId);assert.equal(inquiry.body.p_allow_contact,true);
+ assert.ok(!('customer_id' in inquiry.body));assert.ok(!('recipient_name' in inquiry.body));assert.equal(inquiry.body.p_email,null);
+ assert.equal((await cli.myInquiries()).length,0);assert.equal(await cli.inquiryCount(),0);assert.equal(await cli.closeInquiry(jobId),true);
  clock+=61000;await assert.rejects(cli.myJobs(),/udløbet/);assert.equal(cli.session(),null);
  await cli.signIn('test@example.invalid','synthetic-password');assert.equal(await cli.signOut(),true);assert.equal(cli.session(),null);
  await assert.rejects(cli.myJobs(),/Log ind igen/);

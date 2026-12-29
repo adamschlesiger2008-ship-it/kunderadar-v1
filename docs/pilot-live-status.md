@@ -12,6 +12,8 @@ Installeret på det separate pilotprojekt:
 1. `db/pilot/000_pilot_baseline.sql`: brugertyper, private ejere, virksomhedskatalog, job og kontakt, manuel prøveperiode.
 2. De tre tidligere forslag 001–003 i `db/proposed`: atomisk joboprettelse, berigede katalogfelter og virksomhedsoverblik.
 3. `db/pilot/004_pilot_actions.sql`: egne opgaver, lukning, relevante kundeopgaver, kontakt på forespørgsel.
+4. `db/pilot/005_tenders_and_job_deletion.sql`: sletning af egne lukkede opgaver og gennemgåede offentlige udbud.
+5. `db/pilot/006_direct_inquiries.sql`: atomiske direkte forespørgsler til én godkendt aktiv virksomhed, kontaktaccept, eget overblik, tæller og sletning. `verify_inquiries.sql` kørt mod den faktiske pilotdatabase: bestået, med 0 forespørgsler/kontakter/syntetiske konti tilbage.
 
 SQL-tests i `verify_live.sql` køres kun i isoleret projekt/CI. De anvender syntetiske identiteter uden brugbar Auth-session, inden for rollback. Den første live test bekræftede 0 tilbageværende Auth-brugere, profiler, opslagsdata, kontakt og prøveperioder. Databasens security advisor har kun en INFO om den bevidst lukkede private trial-historik (ingen API-rolle har adgang). Ingen behandling af rigtige kunder før pilotgodkendelse.
 
@@ -48,3 +50,12 @@ Den live REST smoke tester kun katalog og offentlige Auth-settings, ikke signup/
 
 ## Offline TED-godkendelseskø
 `node scripts/prepare-pilot-tenders.mjs` analyserer repositoryets eksisterende offentlige TED-snapshot og viser kun samlet antal kandidater/afvisninger. En valgfri `--output` laver en lokal pending-review-fil (uden at overskrive en eksisterende fil). Ingen databaseforbindelse. Hver kandidat kræver verificering af officiel, præcis deadline, udbuddets status og branche; kategorier er forslag, ikke godkendelse. Dato alene bliver aldrig omdannet til et opfundet klokkeslæt. Ingen import eller frigivelse til pilotprojektet er udført.
+
+## Direkte tilbudsforespørgsler (29. december)
+- En aktiv pilotvirksomheds offentlige profils link "Anmod om et tilbud" åbner pilotkontoen med et offentligt profil-ID. Profilen hentes friskt direkte fra kataloget; delte links virker uden at gå gennem søgeresultater.
+- Privatkunden skal logge ind og udtrykkeligt give samtykke til kontakt fra **den valgte virksomhed**. Titel, beskrivelse, by/postnummer, telefon og valgfri e-mail gemmes; ikke præcis adresse. Ingen e-mail eller automatisk kontakt sendes.
+- RPC'en gemmer forespørgsel og kontakt atomisk og accepterer kun identisk gentagelse af samme ID. Serveren kontrollerer modtagerens godkendelse og adgang og sætter modtagernavnet.
+- Kundens overblik viser egne direkte forespørgsler, der kan lukkes og derefter slettes (kontakt slettes ved cascade). Virksomheden ser kun åbne forespørgsler til sin egen aktive, godkendte profil, aldrig private kunders forespørgsler til andre virksomheder. Kontakt vises på anmodning. Tidligere læste oplysninger kan ikke gøres ukendte.
+- Dashboardet viser faktisk antal åbne direkte henvendelser; listen er begrænset til de 100 seneste. Ingen påstået visningsstatistik, fakturering eller anmeldelser.
+- Live SQL-beskyttelse testet med syntetiske identiteter og fuld rollback: anonym adgang, anden privatkunde, anden virksomhed i samme branche, udløb, afventende profil, samtykke, idempotens, kontakt, kundens lukning/sletning.
+- Browserens prøveforløb bruger mock-auth, ikke rigtige konti. Gennemfør den manuelle prøve med bekræftede konti inden eksterne testvirksomheder inviteres. Ingen mailudsendelse, ingen betalingsopsætning, og produktionen er uændret.

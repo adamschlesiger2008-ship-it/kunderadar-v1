@@ -1,4 +1,4 @@
-import {BRANCHES,FEATURED,BUDGETS,SORTS,DEFAULT_FILTERS,DEMO_FIRMS,escapeHTML as e,filterFirms,fullNumber,safeWebsite,safeMail,safeTel,fetchPublicDirectory,validateDraft,routeFromHash} from './model.mjs';
+import {BRANCHES,FEATURED,BUDGETS,SORTS,DEFAULT_FILTERS,DEMO_FIRMS,escapeHTML as e,filterFirms,fullNumber,safeWebsite,safeMail,safeTel,fetchPublicDirectory,fetchPublicListing,isListingId,validateDraft,routeFromHash} from './model.mjs';
 const main=document.getElementById('main-content');
 // Verified schema in the isolated pilot project. Never write to production.
 const ENRICHED_DIRECTORY_ENABLED=true;
@@ -28,7 +28,9 @@ const shapes={
 function icon(name){return '<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" focusable="false">'+(shapes[name]||shapes.building)+'</svg></span>'}
 const categoryIcons={Tømrer:'hammer',VVS:'wrench',Mekaniker:'car',Elektriker:'zap',Maler:'paint',Entreprenør:'hardhat'};
 document.querySelectorAll('[data-icon]').forEach(x=>x.innerHTML=icon(x.dataset.icon));
-const state={filters:{...DEFAULT_FILTERS},mode:'demo',live:[],limited:false,liveStatus:'idle',request:0,controller:null,route:{page:'forside'},draft:{title:'',branch:'Tømrer',description:'',area:'Holstebro'},target:null};
+const liveFilters=()=>({branch:'Alle brancher',area:'Hele Danmark',budget:'Alle priser',sort:'Bedste match'});
+const initialLive=new URLSearchParams(location.search).get('catalog')==='pilot';
+const state={filters:initialLive?liveFilters():{...DEFAULT_FILTERS},mode:initialLive?'live':'demo',live:[],limited:false,liveStatus:'idle',request:0,controller:null,route:{page:'forside'},draft:{title:'',branch:'Tømrer',description:'',area:'Holstebro'},target:null,profileLookup:null,profileController:null};
 const selectedFirms=()=>state.mode==='demo'?DEMO_FIRMS:state.live.filter(f=>f.expiresAt>Date.now());
 const options=(list,selected)=>list.map(v=>'<option value="'+e(v)+'"'+(v===selected?' selected':'')+'>'+e(v)+'</option>').join('');
 const link=(text,route,extra='')=>'<a class="button '+extra+'" href="#'+route+'">'+text+'</a>';
@@ -96,8 +98,23 @@ async function loadLive(){
  }catch(error){if(ticket!==state.request||state.mode!=='live')return;state.live=[];state.liveStatus='error';updateSearch()}
 }
 function backToSearch(){return link(icon('back')+' Tilbage til søgeresultater','find-virksomhed','button-quiet')}
+async function loadProfile(id){
+ state.profileController?.abort();const controller=new AbortController();state.profileController=controller;
+ const lookup={id,status:'loading',firm:null};state.profileLookup=lookup;
+ try{
+  const {PILOT_URL,PILOT_KEY}=await import('./pilot-config.mjs');
+  const firm=await fetchPublicListing(PILOT_URL,PILOT_KEY,id,{signal:controller.signal});
+  if(state.profileLookup!==lookup||state.route.page!=='virksomhed'||state.route.id!==id)return;
+  lookup.firm=firm;lookup.status='ready';
+ }catch(error){if(state.profileLookup!==lookup||controller.signal.aborted)return;lookup.status='error'}
+ if(state.profileLookup===lookup&&state.route.page==='virksomhed'&&state.route.id===id)main.innerHTML=profile(id);
+}
 function profile(id){
- const f=selectedFirms().find(x=>x.id===id);
+ const actual=isListingId(id);
+ const lookup=state.profileLookup;
+ if(actual&&(!lookup||lookup.id!==id||lookup.status==='loading'))return `<div class="content">${backToSearch()}<div class="card empty" role="status">Henter godkendt pilotvirksomhed…</div></div>`;
+ if(actual&&lookup?.status==='error')return `<div class="content">${backToSearch()}<div class="card empty"><h2>Virksomhedsprofilen kunne ikke hentes</h2><button type="button" class="button button-outline" data-profile-retry>Prøv igen</button></div></div>`;
+ const f=actual?(lookup?.firm?.expiresAt>Date.now()?lookup.firm:null):DEMO_FIRMS.find(x=>x.id===id);
  if(!f)return `<div class="content">${backToSearch()}<div class="card empty"><h2>Virksomhedsprofilen er ikke tilgængelig</h2><p>Åbn virksomhedssøgningen for at finde en aktuel profil.</p></div></div>`;
  const contact=[['Ring til virksomheden',safeTel(f.phone)],['Send e-mail',safeMail(f.email)],['Besøg hjemmeside',safeWebsite(f.website)],['Se anmeldelser på Trustpilot (virksomhedens link)',f.reviewLink]].filter(x=>x[1]).map(([t,u])=>`<a class="button button-outline" href="${e(u)}"${u.startsWith('https:')?' target="_blank" rel="noopener noreferrer"':''}>${t}</a>`).join('');
  return `<div class="content">
@@ -106,7 +123,7 @@ function profile(id){
  <div class="section-heading"><h1>${e(f.name)}</h1>${f.demo?`<div class="rating"><span class="stars" aria-hidden="true">★★★★★</span><strong>${fullNumber(f.rating)}</strong><small>${f.reviews} anmeldelser · Fiktive</small></div><span class="verification">${icon('shield')} CVR-verificeret (eksempel)</span>`:'<small>Godkendt virksomhedsprofil · Ingen anmeldelsesdata endnu</small>'}</div>
  <p>${e(f.description||'Virksomheden har endnu ikke tilføjet en beskrivelse.')}</p><div class="rule"></div>
  <div class="profile-block"><h2>Specialer</h2><p>${e(f.special||'Ikke angivet')}</p><h2>Vejledende timepris</h2><div class="price"><strong>${Number.isFinite(f.price)?fullNumber(f.price)+' kr.':'Kontakt for pris'}</strong><small>${Number.isFinite(f.price)?(f.demo?'Inkl. moms. Endelig pris aftales med virksomheden.':'Inkl. moms. Vejledende pris oplyst af virksomheden. '+e(f.priceNote||'')):'Virksomheden har ikke oplyst en timepris.'}</small></div></div>
- ${f.demo?`<button class="button full" data-offer="${e(f.id)}" type="button">Anmod om et tilbud</button>`:`<div class="profile-contact">${contact||'<p>Ingen offentlige kontaktoplysninger er tilgængelige.</p>'}</div>`}
+ ${f.demo?`<button class="button full" data-offer="${e(f.id)}" type="button">Anmod om et tilbud</button>`:`<a class="button full" href="./pilot.html?firm=${encodeURIComponent(f.id)}">Anmod om et tilbud</a><p class="small">Kun denne virksomhed modtager din forespørgsel i pilotportalen.</p><div class="profile-contact">${contact||'<p>Ingen offentlige kontaktoplysninger er tilgængelige.</p>'}</div>`}
  </div>`;
 }
 function jobForm(){return `<div class="content">
@@ -149,10 +166,17 @@ function dashboard(){return `<div class="content">
  </div>`}
 const titles={forside:'KundeRadar – Find den rette virksomhed','find-virksomhed':'Find virksomhed | KundeRadar',virksomhed:'Virksomhedsprofil | KundeRadar','opret-opgave':'Opret opgave | KundeRadar','find-udbud':'Find udbud | KundeRadar',priser:'Priser | KundeRadar',dashboard:'Mit dashboard | KundeRadar'};
 function render({focus=true}={}){
- const previous=state.route.page;state.route=routeFromHash(location.hash);
+ const previous=state.route.page;const previousId=state.route.id;state.route=routeFromHash(location.hash);
  // Leaving the draft screen discards personal text instead of retaining it across later visits.
  if(previous==='opret-opgave'&&state.route.page!=='opret-opgave'){state.draft={title:'',description:'',branch:state.filters.branch==='Alle brancher'?'Tømrer':state.filters.branch,area:state.filters.area};state.target=null;}
  const r=state.route;
+ if(r.page!=='virksomhed'||r.id!==previousId||previous!=='virksomhed'){
+  state.profileController?.abort();state.profileLookup=null;
+ }
+ if(r.page==='virksomhed'&&isListingId(r.id)){
+  if(state.mode!=='live'){state.mode='live';state.filters=liveFilters()}
+  if(!state.profileLookup)void loadProfile(r.id);
+ }
  document.title=titles[r.page];
  const navPage=r.page==='virksomhed'?'find-virksomhed':r.page;
  document.querySelectorAll('.navigation a,.dashboard-link').forEach(a=>{if(a.hash==='#'+navPage)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
@@ -162,7 +186,7 @@ function render({focus=true}={}){
 }
 function switchMode(mode){
  if(mode!==state.mode){state.mode=mode;++state.request;state.controller?.abort();state.live=[];state.liveStatus='idle';state.limited=false;
- if(mode==='live')state.filters={branch:'Alle brancher',area:'Hele Danmark',budget:'Alle priser',sort:'Bedste match'};
+ if(mode==='live')state.filters=liveFilters();
  else state.filters={...DEFAULT_FILTERS};
  }
  main.innerHTML=search();updateSearch();if(mode==='live')void loadLive();
@@ -174,6 +198,7 @@ main.addEventListener('click',event=>{
  if(btn.dataset.branch){state.filters={...DEFAULT_FILTERS,branch:btn.dataset.branch,area:state.mode==='live'?'Hele Danmark':(btn.dataset.branch==='Entreprenør'?'Hele Danmark':'Holstebro')};location.hash='find-virksomhed'}
  if(btn.dataset.mode)switchMode(btn.dataset.mode);
  if('retry' in btn.dataset)void loadLive();
+ if('profileRetry' in btn.dataset&&state.route.page==='virksomhed'){void loadProfile(state.route.id);main.innerHTML=profile(state.route.id);}
  if('reset' in btn.dataset)resetFilters();
  if(btn.dataset.offer){const f=DEMO_FIRMS.find(x=>x.id===btn.dataset.offer);if(!f)return;state.target=f;state.draft={title:'Tilbud fra '+f.name,branch:f.branch,description:'',area:f.city};location.hash='opret-opgave'}
 });
@@ -189,6 +214,6 @@ main.addEventListener('submit',event=>{
 });
 document.querySelector('.skip')?.addEventListener('click',event=>{event.preventDefault();main.focus();main.scrollIntoView()});
 window.addEventListener('hashchange',()=>render());
-window.addEventListener('pagehide',()=>{state.controller?.abort();state.live=[];state.draft={title:'',branch:'Tømrer',description:'',area:'Holstebro'};state.target=null});
+window.addEventListener('pagehide',()=>{state.controller?.abort();state.profileController?.abort();state.profileLookup=null;state.live=[];state.draft={title:'',branch:'Tømrer',description:'',area:'Holstebro'};state.target=null});
 window.addEventListener('pageshow',event=>{if(event.persisted){state.liveStatus='idle';render({focus:false})}});
 render({focus:false});

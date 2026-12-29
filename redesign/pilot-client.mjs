@@ -1,5 +1,5 @@
 import {PILOT_URL,PILOT_KEY,PILOT_REDIRECT,PILOT_SIGNUP_ENABLED} from './pilot-config.mjs';
-import {BRANCHES,safeWebsite,safeReviewLink,validateDraft} from './model.mjs';
+import {BRANCHES,safeWebsite,safeReviewLink,validateDraft,fetchPublicListing,isListingId} from './model.mjs';
 export const REGIONS=['Hovedstaden','Sjælland','Syddanmark','Midtjylland','Nordjylland','Hele Danmark'];
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const emailPattern=/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
@@ -26,6 +26,15 @@ export function validateJob(input){
  if(!validPhone(d.phone))errors.push('Angiv et gyldigt telefonnummer.');
  if(d.email&&!validEmail(d.email))errors.push('Angiv en gyldig e-mail eller lad feltet stå tomt.');
  if(!d.consent)errors.push('Giv samtykke til kontakt fra godkendte virksomheder i din branche.');
+ if(errors.length)throw new PilotError(errors.join(' '),'VALIDATION');return d;
+}
+
+export function validateInquiry(input){
+ const d={title:trim(input.title),description:trim(input.description),area:trim(input.area),phone:trim(input.phone),email:trim(input.email),consent:input.consent===true};
+ const errors=validateDraft({...d,branch:BRANCHES[0]});
+ if(!validPhone(d.phone))errors.push('Angiv et gyldigt telefonnummer.');
+ if(d.email&&!validEmail(d.email))errors.push('Angiv en gyldig e-mail eller lad feltet stå tomt.');
+ if(!d.consent)errors.push('Giv samtykke til kontakt fra den valgte virksomhed.');
  if(errors.length)throw new PilotError(errors.join(' '),'VALIDATION');return d;
 }
 
@@ -116,7 +125,23 @@ export function createPilotClient({fetcher=globalThis.fetch,now=()=>Date.now()}=
  async function closeJob(id){if(!uuid.test(id))throw new PilotError('Ugyldigt opgave-ID.');return (await rpc('kr_close_job_v1',{p_job_id:id}))===true}
  async function deleteClosedJob(id){if(!uuid.test(id))throw new PilotError('Ugyldigt opgave-ID.');return (await rpc('kr_delete_closed_job_v1',{p_job_id:id}))===true}
  async function contact(id){if(!uuid.test(id))throw new PilotError('Ugyldigt opgave-ID.');return one(await rpc('kr_job_contact_v1',{p_job_id:id}))}
- return {signIn,signUp,signOut,clear,getProfile,createProfile,getCompany,saveCompany,withdrawCompany,publishJob,closeJob,deleteClosedJob,contact,
+ async function targetListing(id){
+  if(!isListingId(id))throw new PilotError('Ugyldig virksomhedsprofil.','VALIDATION');
+  try{return await fetchPublicListing(PILOT_URL,PILOT_KEY,id,{fetcher,now:new Date(now())})}catch{throw new PilotError('Virksomhedsprofilen kunne ikke hentes. Prøv igen.','NETWORK')}
+ }
+ async function createInquiry(input,listingId,id){
+  const d=validateInquiry(input);
+  if(!isListingId(listingId)||!uuid.test(id))throw new PilotError('Ugyldigt forespørgsels-ID.','VALIDATION');
+  const result=await rpc('kr_create_inquiry_v1',{p_request_id:id,p_listing_id:listingId,p_title:d.title,p_description:d.description,p_city:d.area,p_phone:d.phone,p_email:d.email||null,p_allow_contact:true});
+  if(result!==id)throw new PilotError('Forespørgslen kunne ikke bekræftes. Se dine forespørgsler.');return result;
+ }
+ async function closeInquiry(id){if(!uuid.test(id))throw new PilotError('Ugyldig forespørgsel.');return (await rpc('kr_close_inquiry_v1',{p_inquiry_id:id}))===true}
+ async function deleteClosedInquiry(id){if(!uuid.test(id))throw new PilotError('Ugyldig forespørgsel.');return (await rpc('kr_delete_closed_inquiry_v1',{p_inquiry_id:id}))===true}
+ async function inquiryContact(id){if(!uuid.test(id))throw new PilotError('Ugyldig forespørgsel.');return one(await rpc('kr_inquiry_contact_v1',{p_inquiry_id:id}))}
+ async function inquiryCount(){const n=await rpc('kr_company_inquiry_count_v1');if(typeof n!=='number'||!Number.isSafeInteger(n)||n<0)throw new PilotError('Uventet antal forespørgsler.');return n}
+ return {targetListing,createInquiry,closeInquiry,deleteClosedInquiry,inquiryContact,inquiryCount,
+  myInquiries:async()=>array(await rpc('kr_my_inquiries_v1')),companyInquiries:async()=>array(await rpc('kr_company_inquiries_v1')),
+  signIn,signUp,signOut,clear,getProfile,createProfile,getCompany,saveCompany,withdrawCompany,publishJob,closeJob,deleteClosedJob,contact,
   myJobs:async()=>array(await rpc('kr_my_jobs_v1')),relevantJobs:async()=>array(await rpc('kr_relevant_jobs_v1')),
   tenders:async()=>array(await rpc('kr_relevant_tenders_v1')),dashboard:async()=>one(await rpc('kr_company_dashboard_v1')),session:()=>user?{...user}:null};
 }

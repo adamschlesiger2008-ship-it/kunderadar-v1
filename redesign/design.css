@@ -188,3 +188,7 @@ strong {font-weight:680}
 .pilot-content form{min-width:0}
 
 .button.danger{background:#a12323;color:white}.button.danger:hover{background:#861b1b}
+
+/* Pilot-only direct inquiries use the established visual system. */
+.inquiry-card{border-color:var(--green);box-shadow:0 3px 14px rgba(18,96,55,.07)}
+@media(min-width:700px){.pilot-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}

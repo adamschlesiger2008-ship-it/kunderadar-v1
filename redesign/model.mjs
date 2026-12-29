@@ -1,4 +1,5 @@
 import {PILOT_URL} from './pilot-config.mjs';
+export const isListingId=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 export const BRANCHES = ['Tømrer','VVS','Mekaniker','Elektriker','Maler','Entreprenør','Ejendomsservice','Flytning','Gartner','Gulvlægger','IT og teknik','Murer','Rengøring','Tagdækker','Transport','Andet'];
 export const FEATURED = BRANCHES.slice(0,6);
 export const BUDGETS = ['Alle priser','Under 500 kr.','500 kr. og derover'];
@@ -72,11 +73,28 @@ export function publicDirectoryUrl(base,now=new Date(),enriched=false){
 }
 export async function fetchPublicDirectory(base,key,{fetcher=fetch,now=new Date(),signal,enriched=false}={}){
   if(typeof key!=='string'||!/^sb_publishable_[A-Za-z0-9_-]+$/.test(key))throw new Error('Ugyldig offentlig API-nøgle');
-  const response=await fetcher(publicDirectoryUrl(base,now,enriched),{method:'GET',headers:{apikey:key,Accept:'application/json'},credentials:'omit',cache:'no-store',signal});
+  const response=await fetcher(publicDirectoryUrl(base,now,enriched),{method:'GET',headers:{apikey:key,Accept:'application/json'},credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal});
   if(!response.ok)throw new Error('Virksomhedssøgning kunne ikke hentes');
   const rows=await response.json();
   if(!Array.isArray(rows))throw new Error('Ugyldigt svar fra kataloget');
   return {firms:rows.map(r=>normalizePublicListing(r,now.getTime())).filter(Boolean),limited:rows.length>=500};
+}
+// Fetch a single active public profile for deep links, independently of search
+// limits or mode. Do not query owner IDs, CVR or authenticated listing rows.
+export async function fetchPublicListing(base,key,id,{fetcher=fetch,now=new Date(),signal}={}){
+  if(!isListingId(id))throw new Error('Ugyldig virksomhedsprofil');
+  if(typeof key!=='string'||!/^sb_publishable_[A-Za-z0-9_-]+$/.test(key))throw new Error('Ugyldig offentlig API-nøgle');
+  const url=new URL(publicDirectoryUrl(base,now,true));
+  url.searchParams.set('id','eq.'+id);
+  url.searchParams.set('limit','1');
+  url.searchParams.delete('order');
+  const response=await fetcher(url.href,{method:'GET',headers:{apikey:key,Accept:'application/json'},credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal});
+  if(!response.ok)throw new Error('Virksomhedsprofilen kunne ikke hentes');
+  const rows=await response.json();
+  if(!Array.isArray(rows)||rows.length>1)throw new Error('Ugyldigt svar fra kataloget');
+  if(!rows.length)return null;
+  if(rows[0]?.id?.toLowerCase()!==id.toLowerCase())throw new Error('Uventet virksomhedsprofil');
+  return normalizePublicListing(rows[0],now.getTime());
 }
 export function validateDraft(draft){
   const errors=[];

@@ -52,13 +52,22 @@ Opdatér i virksomhedsportal. Forvent:
 - Katalog: vælg Pilotvirksomheder, Hele Danmark eller 7500, Tømrer.
   Profilen skal vises med ejeroplyst pris. Ingen falske anmeldelsestal.
 
-## 5. Luk og fjern
+## 5. Direkte tilbudsforespørgsel
+1. Efter godkendelse af virksomhedsprofilen: åbn pilotkataloget og klik Se profil på den fiktive virksomhed.
+2. Genindlæs profilen, klik Anmod om et tilbud, og log ind som den fiktive privatkunde.
+3. Formularen skal vise præcis navnet på den valgte virksomhed. Udfyld fiktive data, acceptér kontakt kun fra den, og klik Send direkte forespørgsel.
+4. Bekræft, at forespørgslen står under Mine direkte forespørgsler; ingen mail er sendt.
+5. Log ind som den fiktive virksomhed. Åbne direkte henvendelser skal vise 1; forespørgslen vises kun her. Klik Vis kontakt til forespørgsel; forvent fiktiv telefon og eventuel mail.
+6. Log ind som kunden. Luk forespørgslen, log ind som virksomheden og kontrollér efter opdatering, at tælleren er 0 og kontakt ikke kan ses.
+7. Log ind som kunden, slet den lukkede forespørgsel med bekræftelse. Eventuelle ekstra fiktive konti skal være ejerens egne testkonti; SQL-testen verificerer allerede isolation fra andre virksomheder.
+
+## 6. Luk og fjern
 Log ud, log ind som privatkunde, luk den fiktive opgave.
 Log ind som virksomhed og opdatér. Opgave og kontakt må ikke længere vises.
 Log ind som privatkunde igen; vælg Slet lukket opgave og bekræft, hvis
 du ønsker at fjerne den og kontaktoplysningerne permanent.
 
-## 6. Status og næste gate
+## 7. Status og næste gate
 TED-visningen er tom, indtil en autoriseret operatør frigiver gennemgåede,
 ikke-udløbne udbud i pilotdatabasen. Ingen produktionens udbud er importeret.
 Betaling er endnu ikke forbundet. Senere Stripe test-mode, mailopsætning,

@@ -16,12 +16,18 @@ const denied=[
  ['/rest/v1/kr_job_contacts?select=phone&limit=1','GET'],
  ['/rest/v1/kr_tender_opportunities?select=id&limit=1','GET'],
  ['/rest/v1/rpc/kr_relevant_jobs_v1','POST'],
- ['/rest/v1/rpc/kr_relevant_tenders_v1','POST']
+ ['/rest/v1/rpc/kr_relevant_tenders_v1','POST'],
+ ['/rest/v1/kr_direct_inquiries?select=id&limit=1','GET'],
+ ['/rest/v1/kr_inquiry_contacts?select=phone&limit=1','GET'],
+ ['/rest/v1/rpc/kr_my_inquiries_v1','POST'],
+ ['/rest/v1/rpc/kr_company_inquiries_v1','POST'],
+ ['/rest/v1/rpc/kr_company_inquiry_count_v1','POST'],
+ ['/rest/v1/rpc/kr_inquiry_contact_v1','POST','{"p_inquiry_id":"c1720000-0000-4000-8000-000000000001"}']
 ];
-for(const [path,method] of denied){
+for(const [path,method,body] of denied){
  const headers={apikey:PILOT_KEY,Accept:'application/json'};
  if(method==='POST')headers['Content-Type']='application/json';
- const response=await fetch(PILOT_URL+path,{method,headers,body:method==='POST'?'{}':undefined,cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(15000)});
+ const response=await fetch(PILOT_URL+path,{method,headers,body:method==='POST'?(body||'{}'):undefined,cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(15000)});
  if(![401,403,404].includes(response.status))throw new Error('Expected anonymous permission denial on '+path.split('?')[0]+', got HTTP '+response.status);
  console.log('Live anonymous access denied:',path.split('?')[0],response.status);
 }

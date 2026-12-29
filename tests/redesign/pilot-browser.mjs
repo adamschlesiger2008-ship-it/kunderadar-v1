@@ -7,7 +7,7 @@ const origin='https://vnsjcvjmrjzgyxnwauxk.supabase.co';
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||chromium.executablePath(),headless:true,args:['--no-sandbox']});
 const customer='10000000-0000-4000-8000-000000000001', firm='10000000-0000-4000-8000-000000000002', listingId='20000000-0000-4000-8000-000000000001';
 const tokens={[customer]:'test-only-customer-token-1234567',[firm]:'test-only-company-token-1234567'};
-const users=new Map(),jobs=new Map();let listing=null,approved=false,contactReads=0;const calls=[];
+const users=new Map(),jobs=new Map(),inquiries=new Map();let listing=null,approved=false,contactReads=0,inquiryReads=0,inquiryRetryOnce=true;const calls=[];
 await mkdir('kr-screens',{recursive:true});
 try{
  const context=await browser.newContext({viewport:{width:390,height:900},deviceScaleFactor:1});
@@ -24,6 +24,11 @@ try{
   if(path==='/auth/v1/token'){
    const id=body.email.startsWith('kunde')?customer:firm;return reply({access_token:tokens[id],expires_in:3600});
   }
+  if(path.endsWith('/kr_directory_v1')){
+   assert.equal(uid,undefined);assert.equal(auth,undefined);assert.equal(m,'GET');
+   const target=u.searchParams.get('id');assert.equal(target,target?'eq.'+listingId:null);
+   return reply(listing&&approved?[{id:listingId,company_name:listing.company_name,industry:listing.industry,city:listing.city,region:listing.region,description:listing.description,work_type:listing.work_type,approved:true,subscription_until:'2099-12-01T00:00:00Z'}]:[]);
+  }
   if(!uid)return reply({},401);
   if(path==='/auth/v1/user')return reply({id:uid,email:uid===customer?'kunde@example.invalid':'firma@example.invalid',email_confirmed_at:'2026-12-29T00:00:00Z'});
   if(path==='/auth/v1/logout')return reply(null,204);
@@ -38,6 +43,18 @@ try{
    const id=body.p_request_id;jobs.set(id,{id,title:body.p_title,description:body.p_description,city:body.p_city,industry:body.p_industry,status:'published',created_at:'2026-12-29T10:00:00Z'});return reply(id);
   }
   if(path.endsWith('/kr_my_jobs_v1'))return reply(uid===customer?[...jobs.values()]:[]);
+  if(path.endsWith('/kr_create_inquiry_v1')){
+   assert.equal(uid,customer);assert.equal(body.p_listing_id,listingId);assert.equal(body.p_allow_contact,true);
+   assert.ok(!('recipient_name' in body));assert.ok(!('customer_id' in body));
+   const id=body.p_request_id;inquiries.set(id,{id,listing_id:listingId,recipient_name:listing.company_name,title:body.p_title,description:body.p_description,city:body.p_city,status:'open',created_at:'2026-12-29T10:00:00Z'});
+   if(inquiryRetryOnce){inquiryRetryOnce=false;return route.abort('failed')}return reply(id);
+  }
+  if(path.endsWith('/kr_my_inquiries_v1'))return reply(uid===customer?[...inquiries.values()]:[]);
+  if(path.endsWith('/kr_company_inquiries_v1'))return reply(uid===firm&&approved?[...inquiries.values()].filter(i=>i.status==='open'):[]);
+  if(path.endsWith('/kr_company_inquiry_count_v1'))return reply(uid===firm&&approved?[...inquiries.values()].filter(i=>i.status==='open').length:0);
+  if(path.endsWith('/kr_inquiry_contact_v1')){inquiryReads++;return reply(uid===firm&&approved&&inquiries.get(body.p_inquiry_id)?.status==='open'?[{phone:'11111111',email:'test@example.invalid'}]:[])}
+  if(path.endsWith('/kr_close_inquiry_v1')){assert.equal(uid,customer);const i=inquiries.get(body.p_inquiry_id);if(i)i.status='closed';return reply(!!i)}
+  if(path.endsWith('/kr_delete_closed_inquiry_v1')){assert.equal(uid,customer);const i=inquiries.get(body.p_inquiry_id);if(i?.status==='closed'){inquiries.delete(body.p_inquiry_id);return reply(true)}return reply(false)}
   if(path.endsWith('/kr_company_dashboard_v1'))return reply(uid===firm?[{listing_id:listing?.id??null,company_name:listing?.company_name??null,approved,active:approved,access_until:approved?'2099-12-01T00:00:00Z':null,relevant_jobs:approved?[...jobs.values()].filter(j=>j.status==='published').length:0}]:[]);
   if(path.endsWith('/kr_relevant_jobs_v1'))return reply(uid===firm&&approved?[...jobs.values()].filter(j=>j.status==='published'):[]);
   if(path.endsWith('/kr_relevant_tenders_v1'))return reply(uid===firm&&approved?[{id:'40000000-0000-4000-8000-000000000001',title:'Fiktivt godkendt testudbud',description:'En fiktiv TED-test',authority:'Fiktiv myndighed',geography:'Danmark',deadline:'2099-12-01T00:00:00Z',source_url:'https://ted.europa.eu/en/notice/-/detail/000000-2026'}]:[]);
@@ -83,17 +100,50 @@ try{
  await page.getByRole('heading',{name:'Fiktiv terrassetest'}).waitFor();await page.getByRole('heading',{name:'Fiktivt godkendt testudbud'}).waitFor();assert.equal(contactReads,0);
  await page.getByRole('button',{name:'Vis kontakt'}).click();await page.getByText('Kontaktoplysninger',{exact:true}).waitFor();assert.equal(contactReads,1);
  await overflow();await page.screenshot({path:'kr-screens/390-pilot-company.png',fullPage:true});
+ // Direct link works before login and preserves the exact recipient across login.
+ await page.getByRole('button',{name:'Log ud'}).click();
+ await page.goto(base+'?catalog=pilot#find-virksomhed');
+ await page.getByText('1 godkendte pilotvirksomheder matcher.',{exact:false}).waitFor();
+ await page.getByRole('link',{name:'Se profil'}).click();
+ await page.getByRole('heading',{name:'Fiktiv virksomhed',exact:true}).waitFor();
+ await page.reload();await page.getByRole('heading',{name:'Fiktiv virksomhed',exact:true}).waitFor();
+ await page.getByRole('link',{name:'Anmod om et tilbud'}).click();
+ assert.equal(new URL(page.url()).searchParams.get('firm'),listingId);
+ await login('kunde@example.invalid');
+ await page.getByRole('heading',{name:'Få et tilbud fra Fiktiv virksomhed'}).waitFor();
+ for(const [k,v] of Object.entries({title:'Fiktiv direkte forespørgsel',area:'7500',description:'En fiktiv direkte opgave til en virksomhed.',phone:'11111111',email:'test@example.invalid'}))await page.locator('#inquiry-form [name='+k+']').fill(v);
+ await page.locator('#inquiry-form [name=consent]').check();
+ await page.getByRole('button',{name:'Send direkte forespørgsel'}).click();
+ await page.getByText('Kunne ikke bekræfte forespørgslen.',{exact:false}).waitFor();
+ assert.equal(inquiries.size,1);
+ await page.getByRole('button',{name:'Send direkte forespørgsel'}).click();
+ await page.getByRole('heading',{name:'Fiktiv direkte forespørgsel'}).waitFor();
+ const sent=calls.filter(c=>c.path.endsWith('/kr_create_inquiry_v1'));assert.equal(sent.length,2);assert.equal(sent[0].body.p_request_id,sent[1].body.p_request_id);
+ assert.equal(inquiries.size,1);assert.equal(new URL(page.url()).searchParams.get('firm'),null);
+ await overflow();await page.screenshot({path:'kr-screens/390-pilot-direct-customer.png',fullPage:true});
+ await page.getByRole('button',{name:'Log ud'}).click();await login('firma@example.invalid');
+ await page.getByRole('heading',{name:'Fiktiv direkte forespørgsel'}).waitFor();
+ assert.equal(await page.locator('.pilot-metrics article').first().locator('strong').innerText(),'1');assert.equal(inquiryReads,0);
+ await page.getByRole('button',{name:'Vis kontakt til forespørgsel'}).click();await page.getByText('Kontakt til forespørgsel',{exact:true}).waitFor();assert.equal(inquiryReads,1);
+ await overflow();await page.screenshot({path:'kr-screens/390-pilot-direct-company.png',fullPage:true});
  // These are in-memory mock accounts, no real Auth or data calls; verify no storage.
  const storage=await page.evaluate(()=>({local:localStorage.length,session:sessionStorage.length,url:location.href}));assert.equal(storage.local,0);assert.equal(storage.session,0);assert.ok(!storage.url.includes('token'));
  await page.getByRole('button',{name:'Log ud'}).click();await login('kunde@example.invalid');
+ await page.getByRole('heading',{name:'Fiktiv direkte forespørgsel'}).waitFor();
+ await page.getByRole('button',{name:'Luk forespørgslen'}).click();
+ await page.getByRole('button',{name:'Slet lukket forespørgsel'}).click();
+ await page.getByRole('button',{name:'Fortryd'}).click();assert.equal(inquiries.size,1);
+ await page.getByRole('button',{name:'Slet lukket forespørgsel'}).click();
+ await page.getByRole('button',{name:'Bekræft sletning'}).click();await page.getByText('Du har endnu ingen direkte forespørgsler.').waitFor();assert.equal(inquiries.size,0);
  await page.getByRole('heading',{name:'Fiktiv terrassetest'}).waitFor();await page.getByRole('button',{name:'Luk opgaven'}).click();
  await page.getByText('Lukket',{exact:true}).waitFor();await page.getByRole('button',{name:'Slet lukket opgave'}).click();await page.getByRole('button',{name:'Fortryd'}).click();assert.equal(jobs.size,1);await page.getByRole('button',{name:'Slet lukket opgave'}).click();await page.getByRole('button',{name:'Bekræft sletning'}).click();await page.getByText('Du har endnu ingen prøveopgaver.').waitFor();assert.equal(jobs.size,0);await page.getByRole('button',{name:'Log ud'}).click();
  await login('firma@example.invalid');
  await page.getByText('Ingen åbne prøveopgaver matcher din branche endnu.').waitFor();
  assert.equal(await page.getByRole('button',{name:'Vis kontakt'}).count(),0);
+ await page.getByText('Ingen direkte kundehenvendelser endnu.').waitFor();assert.equal(await page.locator('.pilot-metrics article').first().locator('strong').innerText(),'0');
  await page.reload();await page.getByRole('heading',{name:'Log ind på KundeRadar'}).waitFor();
  for(const width of [320,768,1440]){await page.setViewportSize({width,height:900});await overflow()}
  assert.deepEqual(errors,[]);
- console.log('Pilot browser flows: verified login, separate profiles, atomic job, pending/approved firm, relevant jobs, contact on demand, close, logout and no token storage. Mock API only.');
+ console.log('Pilot browser flows: verified login, separate profiles, atomic job, pending/approved firm, relevant jobs, direct profile deep link, inquiry idempotency, exact recipient count, contact on demand, close/delete, logout and no token storage. Mock API only.');
  await context.close();
 }finally{await browser.close()}

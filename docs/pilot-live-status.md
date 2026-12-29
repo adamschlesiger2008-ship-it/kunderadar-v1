@@ -64,3 +64,19 @@ Den live REST smoke tester kun katalog og offentlige Auth-settings, ikke signup/
 Migration 007 kræver ny manuel godkendelse ved ændring af branche, navn eller CVR og bevarer den oprindelige prøveperiode for samme CVR. En serverstyret, tilfældig identitetsversion ændres ved CVR-skift. Direkte forespørgsler er bundet til modtagerens identitetsversion, så en ny juridisk enhed ikke kan overtage den gamle virksomheds kontaktoplysninger. Identitetsversionen vises ikke i det offentlige katalog, og virksomheden kan ikke selv ændre den.
 
 Pilotkataloget sorterer efter navn eller oplyst timepris, indtil egentlige afstands- og anmeldelsesdata er tilgængelige. Et gyldigt virksomhedsejet Trustpilot-profillink vises også på resultatkortet, uden at opfinde en score eller antallet af anmeldelser.
+
+
+## Pilotadministration
+- Migration 008 etablerer en privat operatørmedlemsliste, godkendelseskø og
+  privat beslutningslog. Migration 009 kræver eksplicit bekræftelse ved
+  tilbagetrækning og ny godkendelse ved ændring af verificerede
+  kontaktoplysninger eller område. Ingen rigtige operatører er blevet tildelt.
+- Ny `redesign/operator.html`: særskilt login, faktiske statustællere,
+  statusfilter/søgning, profilgennemgang, godkendelse, ændringsønske og
+  tilbagetrækning. Virksomheden ser status/begrundelse på sin pilotkonto.
+- Serveren afviser stale gennemgangsversioner, selvgodkendelse og
+  ny prøveperiode for duplikeret CVR. Alle godkendelsesbeslutninger
+  registreres privat. Ingen automatisk CVR-verifikation eller e-mail.
+- Live SQL-rolletest `db/pilot/verify_operator_review.sql` kørt og bestået.
+  Se [operatorvejledningen](pilot-operator-review.md) før ejeren tildeler
+  adgang til en særskilt, bekræftet testkonto. Ingen ændring i produktion.

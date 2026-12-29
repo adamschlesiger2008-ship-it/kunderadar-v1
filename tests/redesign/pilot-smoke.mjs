@@ -22,6 +22,10 @@ const denied=[
  ['/rest/v1/rpc/kr_my_inquiries_v1','POST'],
  ['/rest/v1/rpc/kr_company_inquiries_v1','POST'],
  ['/rest/v1/rpc/kr_company_inquiry_count_v1','POST'],
+ ['/rest/v1/rpc/kr_is_operator_v1','POST'],
+ ['/rest/v1/rpc/kr_operator_queue_v1','POST'],
+ ['/rest/v1/rpc/kr_operator_counts_v1','POST'],
+ ['/rest/v1/rpc/kr_my_listing_review_v1','POST'],
  ['/rest/v1/rpc/kr_inquiry_contact_v1','POST','{"p_inquiry_id":"c1720000-0000-4000-8000-000000000001"}']
 ];
 for(const [path,method,body] of denied){

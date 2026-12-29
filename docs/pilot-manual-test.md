@@ -39,7 +39,12 @@ Cloudflare-koden er en særskilt beskyttelse. Log derefter ind på pilotkontoen.
    Virksomheden må endnu ikke se privatopgaven eller offentlige udbud.
 
 ## 4. Manuel godkendelse
-Åbn PILOT-projektets Table Editor: https://supabase.com/dashboard/project/vnsjcvjmrjzgyxnwauxk/editor
+**Anbefalet:** brug den nye [pilotadministration](pilot-operator-review.md)
+med særskilt, autoriseret operatørkonto. Gennemgå den fiktive profil,
+sæt de fire bekræftelser, og godkend. Test også ændringsønske og
+tilbagetrækning med fiktiv profil. Ingen e-mail sendes.
+Alternativt for teknisk første test, indtil operatørkontoen er autoriseret:
+åbn PILOT-projektets Table Editor: https://supabase.com/dashboard/project/vnsjcvjmrjzgyxnwauxk/editor
 I `kr_service_listings` kontrollér præcis den fiktive profil, status og CVR,
 og sæt `approved=true` på dens række. Triggeren sætter 14-dages udløb.
 Sæt aldrig selv `subscription_until` i testflowet; det ville omgå testen.

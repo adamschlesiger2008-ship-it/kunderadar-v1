@@ -2,10 +2,11 @@ import {PILOT_SIGNUP_ENABLED} from './pilot-config.mjs';
 import {createPilotClient,REGIONS,validateJob,validateInquiry} from './pilot-client.mjs';
 import {BRANCHES,escapeHTML as e,safeTel,safeMail,formatBranch,fullNumber,isListingId} from './model.mjs';
 import {normalizeCompanyDashboard} from './dashboard-data.mjs';
+import {reviewLabel,reasonLabel} from './operator-model.mjs';
 const main=document.getElementById('pilot-main');
 const client=createPilotClient();
 function requestedFirm(){const ids=new URLSearchParams(location.search).getAll('firm');return ids.length===1&&isListingId(ids[0])?ids[0].toLowerCase():null}
-function initialState(){return {user:null,profile:null,listing:null,overview:null,jobs:[],tenders:[],deleteId:null,mode:'signin',busy:false,error:'',notice:'',jobDraft:null,pendingId:null,pendingFingerprint:null,contacts:new Map(),
+function initialState(){return {user:null,profile:null,listing:null,overview:null,review:null,jobs:[],tenders:[],deleteId:null,mode:'signin',busy:false,error:'',notice:'',jobDraft:null,pendingId:null,pendingFingerprint:null,contacts:new Map(),
  inquiries:[],inquiryCount:0,inquiryContacts:new Map(),deleteInquiryId:null,targetId:requestedFirm(),target:null,targetStatus:'idle',inquiryDraft:null,inquiryPendingId:null,inquiryFingerprint:null}}
 let state=initialState();
 function clearTarget(){
@@ -95,8 +96,10 @@ function clientPage(){
 function listingForm(){
  const l=state.listing||{};
  const branch=BRANCHES.includes(l.industry)?l.industry:'Tømrer';
- return '<section class="card"><div class="row"><h2>Virksomhedsprofil</h2><span class="pill">'+(l.approved?'Godkendt':l.id?'Afventer godkendelse':'Ikke oprettet')+'</span></div>'+
- '<p>Brug fiktivt CVR og kontaktdata i testen. En profil bliver først synlig for andre efter manuel godkendelse. Ved ændring af navn, CVR eller branche kræves ny godkendelse. Ved CVR-skift mister virksomheden adgang til tidligere direkte kundehenvendelser.</p>'+
+ const review=state.review;
+ return '<section class="card"><div class="row"><h2>Virksomhedsprofil</h2><span class="pill">'+(l.id&&review?e(reviewLabel(review.review_status)):l.approved?'Godkendt':l.id?'Afventer godkendelse':'Ikke oprettet')+'</span></div>'+
+ (review?.reason_code&&review.review_status!=='active'?'<div class="notice"><strong>Seneste gennemgang</strong><p>'+e(reasonLabel(review.reason_code)||reviewLabel(review.review_status))+'</p>'+(review.review_status==='changes_requested'||review.review_status==='revoked'?'<small>Opdatér de relevante profiloplysninger og gem for at sende den til ny gennemgang.</small>':'')+'</div>':'')+
+ '<p>Brug fiktivt CVR og kontaktdata i testen. En profil bliver først synlig for andre efter manuel godkendelse. Ved ændring af navn, CVR, branche, kontaktoplysninger eller område kræves ny godkendelse. Ved CVR-skift mister virksomheden adgang til tidligere direkte kundehenvendelser.</p>'+
  '<form class="job-form" id="company-form">'+
  field('Virksomhedsnavn','company_name',input('company_name',l.company_name||'','text','required minlength="2" maxlength="160"'))+
  field('CVR (8 cifre)','cvr',input('cvr',l.cvr||'','text','required inputmode="numeric" pattern="[0-9]{8}" maxlength="8"'))+
@@ -138,10 +141,10 @@ function updateStatus(){
  const el=document.getElementById('pilot-status');if(el)el.textContent=state.error||state.notice||'';
 }
 async function refresh(){
- state.contacts.clear();state.inquiryContacts.clear();state.jobs=[];state.tenders=[];state.inquiries=[];state.inquiryCount=0;state.deleteId=null;state.deleteInquiryId=null;state.overview=null;
+ state.contacts.clear();state.inquiryContacts.clear();state.jobs=[];state.tenders=[];state.inquiries=[];state.inquiryCount=0;state.deleteId=null;state.deleteInquiryId=null;state.overview=null;state.review=null;
  if(state.profile?.account_type==='company'){
-  const [listing,overview,jobs,tenders,inquiries,inquiryCount]=await Promise.all([client.getCompany(),client.dashboard(),client.relevantJobs(),client.tenders(),client.companyInquiries(),client.inquiryCount()]);
-  state.listing=listing;state.overview=overview?normalizeCompanyDashboard([overview]):null;state.jobs=jobs;state.tenders=tenders;state.inquiries=inquiries;state.inquiryCount=inquiryCount;
+  const [listing,overview,jobs,tenders,inquiries,inquiryCount,review]=await Promise.all([client.getCompany(),client.dashboard(),client.relevantJobs(),client.tenders(),client.companyInquiries(),client.inquiryCount(),client.listingReview()]);
+  state.listing=listing;state.overview=overview?normalizeCompanyDashboard([overview]):null;state.jobs=jobs;state.tenders=tenders;state.inquiries=inquiries;state.inquiryCount=inquiryCount;state.review=review;
  }else if(state.profile?.account_type==='person'){
   const [jobs,inquiries]=await Promise.all([client.myJobs(),client.myInquiries()]);state.jobs=jobs;state.inquiries=inquiries;
   await reloadTarget();

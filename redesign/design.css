@@ -192,3 +192,22 @@ strong {font-weight:680}
 /* Pilot-only direct inquiries use the established visual system. */
 .inquiry-card{border-color:var(--green);box-shadow:0 3px 14px rgba(18,96,55,.07)}
 @media(min-width:700px){.pilot-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* Pilot operator review: same visual language, clear verification controls. */
+.operator-content{overflow-wrap:anywhere;max-width:100%}
+.operator-content .operator-error{color:#a12727}
+.operator-profile{padding:0;margin-bottom:12px}
+.operator-profile summary{cursor:pointer;padding:18px;list-style-position:inside}
+.operator-profile summary::marker{color:var(--green-dark)}
+.operator-summary{display:inline-flex;align-items:center;justify-content:space-between;gap:12px;width:calc(100% - 24px);vertical-align:middle;flex-wrap:wrap}
+.operator-summary>div{min-width:0;flex:1}
+.operator-pill{max-width:100%;white-space:normal}
+.operator-pill[data-review-status="pending"],.operator-pill[data-review-status="changes_requested"]{background:#fff3dc;color:#79510b}
+.operator-pill[data-review-status="revoked"],.operator-pill[data-review-status="expired"],.operator-pill[data-review-status="withdrawn"],.operator-pill[data-review-status="trial_unavailable"]{background:#eef1f5;color:#465363}
+.operator-detail{border-top:1px solid var(--border);padding:18px;display:grid;gap:14px}
+.operator-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0}
+.operator-facts dt{color:var(--muted);font-size:.77rem}
+.operator-facts dd{margin:2px 0 0;font-weight:600;overflow-wrap:anywhere;font-size:.88rem}
+.operator-decision{border:1px solid var(--border);padding:15px;border-radius:var(--radius)}
+.footer-admin{font-size:.84rem;color:inherit;text-decoration:underline}
+@media(max-width:420px){.operator-summary{align-items:flex-start;flex-direction:column}.operator-detail{padding:14px}.operator-facts{grid-template-columns:1fr}}

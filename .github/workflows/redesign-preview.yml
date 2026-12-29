@@ -36,6 +36,8 @@ jobs:
           node --check redesign/model.mjs
           node --check redesign/pilot-client.mjs
           node --check redesign/pilot-ui.mjs
+          node --check redesign/operator-ui.mjs
+          node --check redesign/operator-model.mjs
           node --test tests/redesign/*.test.mjs
           node scripts/build-pages.mjs
           node scripts/prepare-pilot-tenders.mjs
@@ -54,6 +56,7 @@ jobs:
           for i in {1..20}; do curl -fsS http://127.0.0.1:8765/redesign/ >/dev/null && break; sleep 1; done
           node tests/redesign/browser.mjs
           node tests/redesign/pilot-browser.mjs
+          node tests/redesign/operator-browser.mjs
       - name: Live isolated pilot public settings and directory smoke
         if: github.event_name == 'push'
         run: node tests/redesign/pilot-smoke.mjs

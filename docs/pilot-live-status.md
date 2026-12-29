@@ -33,7 +33,7 @@ Ved gentagen godkendelse af samme CVR forlænges perioden ikke.
 
 ## Auth og næste nødvendige kontrol
 Supabase-standardmail er til teamets adresser, ikke de første 5–10 uafhængige virksomheder.
-Opsæt Auth Site URL / redirect allowlist til den beskyttede pilot-side, og kontrollér mailbekræftelse.
+Opsæt Auth Site URL / redirect allowlist til den beskyttede pilot-side, og kontrollér mailbekræftelse. Selvregistrering er midlertidigt slået fra i frontend, indtil dette er verificeret. Gennemfør den manuelle [pilottest](pilot-manual-test.md) med bekræftede testkonti.
 Ejeren kan bruge sin team-mail, eller efter godkendelse manuelt oprette disponibel testkonto via
 Supabase Authentication > Users. Brug testpassword og fiktive testkontaktoplysninger; del ikke adgangskoder.
 En rigtig mailtjeneste/SMTP skal vurderes separat, før eksterne pilotvirksomheder inviteres.

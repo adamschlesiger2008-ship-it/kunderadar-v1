@@ -1,3 +1,4 @@
+import {PILOT_SIGNUP_ENABLED} from './pilot-config.mjs';
 import {createPilotClient,REGIONS,validateJob} from './pilot-client.mjs';
 import {BRANCHES,escapeHTML as e,safeTel,safeMail,formatBranch,fullNumber} from './model.mjs';
 import {normalizeCompanyDashboard} from './dashboard-data.mjs';
@@ -22,14 +23,14 @@ function reset({keepMessage=false}={}){
  state={user:null,profile:null,listing:null,overview:null,jobs:[],tenders:[],deleteId:null,mode:'signin',busy:false,error:message,notice:'',jobDraft:null,pendingId:null,pendingFingerprint:null,contacts:new Map()};
 }
 function authPage(){
- const register=state.mode==='signup';
+ const register=PILOT_SIGNUP_ENABLED&&state.mode==='signup';
  return '<div class="content pilot-content"><div class="section-heading"><h1>'+ (register?'Opret pilotkonto':'Log ind på KundeRadar')+'</h1><p>Afprøv konti og opgaver i et separat testmiljø, uden at ændre den eksisterende hjemmeside.</p></div>'+
- '<section class="card pilot-auth"><div class="mode-control" aria-label="Kontoadgang"><button type="button" class="button" data-mode="signin" aria-pressed="'+(!register)+'">Log ind</button><button type="button" class="button" data-mode="signup" aria-pressed="'+register+'">Opret konto</button></div>'+
+ '<section class="card pilot-auth"><div class="mode-control" aria-label="Kontoadgang"><button type="button" class="button" data-mode="signin" aria-pressed="'+(!register)+'">Log ind</button><button type="button" class="button" data-mode="signup" aria-pressed="'+register+'" '+(PILOT_SIGNUP_ENABLED?'':'disabled')+'>Opret konto</button></div>'+
  '<form class="job-form" id="auth-form">'+
  field('E-mail','email',input('email','','email','required maxlength="254" autocomplete="email" placeholder="din e-mail"'))+
  field('Adgangskode','password',input('password','','password','required '+(register?'minlength="12" autocomplete="new-password"':'autocomplete="current-password"')+' maxlength="200"'))+
  (register?'<p class="small pilot-hint">Brug en separat prøveadgangskode på mindst 12 tegn. Supabase-standardmail er kun beregnet til organisationens team. Bekræft e-mailen, og vend derefter tilbage til Log ind.</p>':'')+
- '<button class="button full" type="submit">'+(register?'Opret pilotkonto':'Log ind')+'</button></form>'+statusText(state)+'</section><div class="notice">Cloudflare-koden beskytter hjemmesidens preview. Pilotkontoen er et separat login i den nye database. Login gemmes ikke, når du genindlæser siden.</div></div>';
+ '<button class="button full" type="submit">'+(register?'Opret pilotkonto':'Log ind')+'</button></form>'+statusText(state)+(PILOT_SIGNUP_ENABLED?'':'<p class="small pilot-hint">Mailoprettelse afventer loginopsætning. Administratoren kan oprette en bekræftet testkonto uden e-mailudsendelse.</p>')+'</section><div class="notice">Cloudflare-koden beskytter hjemmesidens preview. Pilotkontoen er et separat login i den nye database. Login gemmes ikke, når du genindlæser siden.</div></div>';
 }
 function onboarding(){
  return '<div class="content pilot-content"><div class="section-heading"><h1>Hvilken konto vil du oprette?</h1><p>Kontotypen bestemmer, hvilke muligheder du får. Vælg den rigtige testrolle, da typen ikke kan ændres fra browseren.</p></div>'+

@@ -44,3 +44,5 @@ test('verified identity is required and failed login never keeps a token',async(
  let num=0;const cli=createPilotClient({fetcher:async()=>++num===1?response({access_token:token,expires_in:60}):response({id,email:'test@example.invalid'})});
  await assert.rejects(cli.signIn('test@example.invalid','synthetic-password'),/Bekræft/);assert.equal(cli.session(),null);await assert.rejects(cli.getProfile());
 });
+
+test('email signup is gated until exact redirect configuration is verified',async()=>{let calls=0;const cli=createPilotClient({fetcher:async()=>{calls++;return response({})}});await assert.rejects(cli.signUp('test@example.invalid','synthetic-password'),/afventer/);assert.equal(calls,0)});

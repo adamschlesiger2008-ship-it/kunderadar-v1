@@ -1,4 +1,4 @@
-import {PILOT_URL,PILOT_KEY,PILOT_REDIRECT} from './pilot-config.mjs';
+import {PILOT_URL,PILOT_KEY,PILOT_REDIRECT,PILOT_SIGNUP_ENABLED} from './pilot-config.mjs';
 import {BRANCHES,safeWebsite,safeReviewLink,validateDraft} from './model.mjs';
 export const REGIONS=['Hovedstaden','Sjælland','Syddanmark','Midtjylland','Nordjylland','Hele Danmark'];
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -76,6 +76,7 @@ export function createPilotClient({fetcher=globalThis.fetch,now=()=>Date.now()}=
   access=token;expires=now()+Math.min(sec,3600)*1000;user={id:verified.id,email:trim(verified.email)};return {...user};
  }
  async function signUp(email,password){
+  if(!PILOT_SIGNUP_ENABLED)throw new PilotError('Mailoprettelse afventer pilotens loginopsætning. En administrator kan oprette en bekræftet testkonto.','VALIDATION');
   email=trim(email);if(!validEmail(email)||typeof password!=='string'||password.length<12)throw new PilotError('Brug en gyldig e-mail og mindst 12 tegn i adgangskoden.','VALIDATION');
   await request(query('/auth/v1/signup',{redirect_to:PILOT_REDIRECT}),{method:'POST',body:{email,password}});
   // Never consume an unverified redirect token or keep a signup response token.

@@ -1,4 +1,6 @@
 # KundeRadar redesign · branch preview
+
+**Opdatering 29. december 2026:** se [pilot-live-status.md](pilot-live-status.md) for det nye isolerede pilotprojekt og faktiske kontoflow. Beskrivelsen nedenfor dokumenterer den oprindelige designversion fra 28. december; den oprindelige offentlige app er stadig ikke ændret.
 The original public app is preserved. Open **/redesign/** on the protected Cloudflare
 preview deployment for `kunderadar-redesign-v1`, not the production domain. The
 root continues to use the existing website. All old TED, Auth and marketplace

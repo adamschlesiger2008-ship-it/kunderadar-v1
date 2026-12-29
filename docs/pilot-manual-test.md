@@ -1,0 +1,65 @@
+# Første manuelle pilottest — kun KundeRadar Pilot
+
+**Formål:** Bevise login, privatkunde, virksomhed, prøveperiode, katalog, kontakt og lukning i den rigtige online testdatabase. Ingen rigtige kundedata, e-mails til eksterne firmaer eller betalinger.
+
+## 1. Pilotkontoer (administrator)
+Åbn Supabase **KundeRadar Pilot**, ikke det oprindelige KundeRadar-projekt:
+https://supabase.com/dashboard/project/vnsjcvjmrjzgyxnwauxk/auth/users
+
+Brug Authentication → Users → Add user → Create user (ikke Send invitation),
+hvis dette tilbydes i dashboardet. Opret to fiktive testkonti, fx
+`kunde-pilot@example.invalid` og `firma-pilot@example.invalid`, med hver sin
+selvvalgte prøveadgangskode. Bekræft e-mail manuelt kun for disse disponible
+testkonti (auto-confirm), hvis UI'et tillader det. Send ingen invitation eller
+e-mail til en virkelig tredjepart. Del ikke adgangskoder i chat eller GitHub.
+
+Selvregistrering er bevidst slået fra i pilotens frontend, indtil Auth →
+URL Configuration er sat til den eksakte beskyttede side:
+https://kunderadar-redesign-v1.kunderadar-v1.pages.dev/redesign/pilot.html
+(angiv som Site URL og eksakt Redirect URL, ikke bred wildcard).
+Standardmail leveres kun til Supabase-teamets adresser. Før eksterne kunder
+skal egen SMTP og mailbekræftelse testes. Ændr ikke produktionsprojektets Auth.
+
+## 2. Privatkonto
+Åbn den beskyttede pilot:
+https://kunderadar-redesign-v1.kunderadar-v1.pages.dev/redesign/pilot.html
+
+Cloudflare-koden er en særskilt beskyttelse. Log derefter ind på pilotkontoen.
+1. Vælg Privatkunde og navn `Fiktiv kunde`.
+2. Opret en tømreropgave, by `Testby` eller `7500`, fiktiv titel og beskrivelse,
+   telefon `11111111` og eventuelt `test@example.invalid`.
+3. Sæt samtykke. Opgaven vises under Mine opgaver. Log ud.
+
+## 3. Virksomhed
+1. Log ind med virksomhedens testkonto, vælg Virksomhed og navn `Fiktiv virksomhed`.
+2. Profil: virksomhedsnavn `Pilot Tømrer (Fiktiv)`, CVR `00000000`, branche
+   Tømrer, speciale Terrasser, fiktiv by, Midtjylland, postnummer 7500,
+   timepris 475, telefon 11111111, e-mail test@example.invalid.
+3. Acceptér offentlig testkontakt og gem. Profilstatus skal være **Afventer godkendelse**.
+   Virksomheden må endnu ikke se privatopgaven eller offentlige udbud.
+
+## 4. Manuel godkendelse
+Åbn PILOT-projektets Table Editor: https://supabase.com/dashboard/project/vnsjcvjmrjzgyxnwauxk/editor
+I `kr_service_listings` kontrollér præcis den fiktive profil, status og CVR,
+og sæt `approved=true` på dens række. Triggeren sætter 14-dages udløb.
+Sæt aldrig selv `subscription_until` i testflowet; det ville omgå testen.
+I en rigtig pilot med virksomheder skal CVR og kontaktdata kontrolleres af operatøren.
+
+Opdatér i virksomhedsportal. Forvent:
+- Aktiv prøveadgang med udløbsdato.
+- 1 åben opgave i samme branche; ingen andre kundedata i dashboardet.
+- Klik Vis kontakt: kun den fiktive kontakt til opgaven.
+- Katalog: vælg Pilotvirksomheder, Hele Danmark eller 7500, Tømrer.
+  Profilen skal vises med ejeroplyst pris. Ingen falske anmeldelsestal.
+
+## 5. Luk og fjern
+Log ud, log ind som privatkunde, luk den fiktive opgave.
+Log ind som virksomhed og opdatér. Opgave og kontakt må ikke længere vises.
+Log ind som privatkunde igen; vælg Slet lukket opgave og bekræft, hvis
+du ønsker at fjerne den og kontaktoplysningerne permanent.
+
+## 6. Status og næste gate
+TED-visningen er tom, indtil en autoriseret operatør frigiver gennemgåede,
+ikke-udløbne udbud i pilotdatabasen. Ingen produktionens udbud er importeret.
+Betaling er endnu ikke forbundet. Senere Stripe test-mode, mailopsætning,
+gennemgående ægte bruger- og adgangstest samt ejerens visuelle godkendelse.

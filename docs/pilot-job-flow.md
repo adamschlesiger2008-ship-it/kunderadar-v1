@@ -1,5 +1,5 @@
 # Pilot: sikker oprettelse af kundeopgaver
-Status: **forslag i redesign-branchen, ikke installeret i Supabase**.
+Status: **forslag fra 28. december. Den 29. december blev disse installeret og testet i det separate KundeRadar Pilot-projekt, aldrig i produktion.** Se [pilot-live-status.md](pilot-live-status.md).
 
 ## Brugerrejse
 1. Privatkunde logger ind på sin egen konto.

@@ -96,7 +96,7 @@ function listingForm(){
  const l=state.listing||{};
  const branch=BRANCHES.includes(l.industry)?l.industry:'Tømrer';
  return '<section class="card"><div class="row"><h2>Virksomhedsprofil</h2><span class="pill">'+(l.approved?'Godkendt':l.id?'Afventer godkendelse':'Ikke oprettet')+'</span></div>'+
- '<p>Brug fiktivt CVR og kontaktdata i testen. En profil bliver først synlig for andre efter manuel godkendelse. Ved ændring af navn eller CVR kræves ny godkendelse.</p>'+
+ '<p>Brug fiktivt CVR og kontaktdata i testen. En profil bliver først synlig for andre efter manuel godkendelse. Ved ændring af navn, CVR eller branche kræves ny godkendelse. Ved CVR-skift mister virksomheden adgang til tidligere direkte kundehenvendelser.</p>'+
  '<form class="job-form" id="company-form">'+
  field('Virksomhedsnavn','company_name',input('company_name',l.company_name||'','text','required minlength="2" maxlength="160"'))+
  field('CVR (8 cifre)','cvr',input('cvr',l.cvr||'','text','required inputmode="numeric" pattern="[0-9]{8}" maxlength="8"'))+

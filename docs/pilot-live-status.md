@@ -23,7 +23,7 @@ Ejer skal manuelt kontrollere testprofilen og senere CVR. I testprojektet kan ej
 godkende en specifik testprofil i Supabase Table Editor ved at sætte `approved=true`.
 Prøveperioden starter med 336 timer for første godkendelse af CVR; virksomheden
 kan ikke selv ændre approved/udløb. Brug ikke rigtige virksomheders CVR eller kontaktdata i testen.
-Navn/CVR-ændring eller fjernet kontaktaccept nulstiller godkendelse.
+Navn/CVR/branche-ændring eller fjernet kontaktaccept nulstiller godkendelse.
 Ved gentagen godkendelse af samme CVR forlænges perioden ikke.
 
 ## Brugerrejse
@@ -59,3 +59,6 @@ Den live REST smoke tester kun katalog og offentlige Auth-settings, ikke signup/
 - Dashboardet viser faktisk antal åbne direkte henvendelser; listen er begrænset til de 100 seneste. Ingen påstået visningsstatistik, fakturering eller anmeldelser.
 - Live SQL-beskyttelse testet med syntetiske identiteter og fuld rollback: anonym adgang, anden privatkunde, anden virksomhed i samme branche, udløb, afventende profil, samtykke, idempotens, kontakt, kundens lukning/sletning.
 - Browserens prøveforløb bruger mock-auth, ikke rigtige konti. Gennemfør den manuelle prøve med bekræftede konti inden eksterne testvirksomheder inviteres. Ingen mailudsendelse, ingen betalingsopsætning, og produktionen er uændret.
+
+### Verificeret virksomhed og branche
+Migration 007 kræver ny manuel godkendelse ved ændring af branche, navn eller CVR og bevarer den oprindelige prøveperiode for samme CVR. En serverstyret, tilfældig identitetsversion ændres ved CVR-skift. Direkte forespørgsler er bundet til modtagerens identitetsversion, så en ny juridisk enhed ikke kan overtage den gamle virksomheds kontaktoplysninger. Identitetsversionen vises ikke i det offentlige katalog, og virksomheden kan ikke selv ændre den.

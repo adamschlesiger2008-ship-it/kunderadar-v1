@@ -8,3 +8,20 @@ const settings=await fetch(PILOT_URL+'/auth/v1/settings',{method:'GET',headers:{
 if(!settings.ok)throw new Error('Public Auth settings endpoint failed: HTTP '+settings.status);
 const data=await settings.json();
 console.log('Live pilot Auth settings endpoint: OK; email provider:',data?.external?.email===true,'signup disabled:',data?.disable_signup===true,'email autoconfirm:',data?.mailer_autoconfirm===true);
+// Negative tests against the isolated project's real REST gateway. Only reads
+// and read-only RPCs; no attempt to insert/update any row.
+const denied=[
+ ['/rest/v1/kr_service_listings?select=user_id&limit=1','GET'],
+ ['/rest/v1/kr_jobs?select=id&limit=1','GET'],
+ ['/rest/v1/kr_job_contacts?select=phone&limit=1','GET'],
+ ['/rest/v1/kr_tender_opportunities?select=id&limit=1','GET'],
+ ['/rest/v1/rpc/kr_relevant_jobs_v1','POST'],
+ ['/rest/v1/rpc/kr_relevant_tenders_v1','POST']
+];
+for(const [path,method] of denied){
+ const headers={apikey:PILOT_KEY,Accept:'application/json'};
+ if(method==='POST')headers['Content-Type']='application/json';
+ const response=await fetch(PILOT_URL+path,{method,headers,body:method==='POST'?'{}':undefined,cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(15000)});
+ if(![401,403,404].includes(response.status))throw new Error('Expected anonymous permission denial on '+path.split('?')[0]+', got HTTP '+response.status);
+ console.log('Live anonymous access denied:',path.split('?')[0],response.status);
+}

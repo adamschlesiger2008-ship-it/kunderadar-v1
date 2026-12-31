@@ -173,3 +173,24 @@ visible proposals per account for this initial pilot. No binding acceptance,
 contract, payment, notification or money transfer is implemented. No real
 invitation or payment is activated. DB fixture is a rollback-only synthetic
 role test; browser tests use mocked API accounts.
+
+### Internal messaging and in-portal notifications (017)
+
+A private text conversation can start only between the owner of an open job
+and a verified company with a current quote for that job, or between the
+owner and exact verified recipient of a direct inquiry. A conversation remains
+available after quote withdrawal while both source and verified access remain
+eligible. The inbox displays only the actor's current conversations, with
+unread incoming counts. Customer identity/contact is not newly exposed: the
+company sees "Privatkunde" and the task title. Both sides can compose messages
+of up to 1,500 characters. Request IDs make an identical retry safe. Each
+conversation is capped at 1,000 messages and 30 sends per participant in five
+minutes; older messages load in pages of 50. Only displayed incoming IDs are
+marked read. The navigation unread indicator refreshes every 30 seconds in a
+visible signed-in page, and on focus; an open conversation updates on manual
+refresh to preserve unsent drafts. Inbox lists latest 200 active conversations.
+No email, SMS, push, attachments, binding agreements, or payments. Inactive,
+revoked, expired, identity-changed or closed sources hide related threads;
+deleting a source cascades to its thread/messages. Authenticated access is
+through narrow RPCs only, without direct private-table grants. Synthetic
+rollback DB tests and mocked browser accounts; no actual invitations.

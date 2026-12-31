@@ -1,3 +1,4 @@
+import {normalizeInbox,normalizeMessagePage,validateMessage,validateMessageStart} from './message-model.mjs';
 import {normalizeQuotes,validateQuote} from './quote-model.mjs';
 import {PILOT_URL,PILOT_KEY,PILOT_REDIRECT,PILOT_SIGNUP_ENABLED} from './pilot-config.mjs';
 import {BRANCHES,safeWebsite,safeReviewLink,validateDraft,fetchPublicListing,isListingId} from './model.mjs';
@@ -222,6 +223,33 @@ export function createPilotClient({fetcher=globalThis.fetch,now=()=>Date.now()}=
  async function deleteClosedInquiry(id){if(!uuid.test(id))throw new PilotError('Ugyldig forespørgsel.');return (await rpc('kr_delete_closed_inquiry_v1',{p_inquiry_id:id}))===true}
  async function inquiryContact(id){if(!uuid.test(id))throw new PilotError('Ugyldig forespørgsel.');return one(await rpc('kr_inquiry_contact_v1',{p_inquiry_id:id}))}
  async function inquiryCount(){const n=await rpc('kr_company_inquiry_count_v1');if(typeof n!=='number'||!Number.isSafeInteger(n)||n<0)throw new PilotError('Uventet antal forespørgsler.');return n}
+ async function messageInbox(){
+  const rows=await rpc('kr_message_inbox_v1');
+  try{return normalizeInbox(rows)}catch(err){throw new PilotError(err.message,'API')}
+ }
+ async function startMessageThread(kind,sourceId,quoteId=null){
+  try{validateMessageStart(kind,sourceId,quoteId)}catch(err){throw new PilotError(err.message,'VALIDATION')}
+  const result=await rpc('kr_message_start_v1',{p_kind:kind,p_source_id:sourceId,p_quote_id:quoteId});
+  if(!uuid.test(String(result)))throw new PilotError('Samtalen kunne ikke bekræftes.');
+  return result;
+ }
+ async function messagePage(threadId,beforeId=null){
+  if(!uuid.test(threadId)||(beforeId!==null&&!uuid.test(beforeId)))throw new PilotError('Ugyldig samtale.','VALIDATION');
+  const rows=await rpc('kr_message_thread_v1',{p_thread_id:threadId,p_before_id:beforeId});
+  try{return normalizeMessagePage(rows)}catch(err){throw new PilotError(err.message,'API')}
+ }
+ async function sendMessage(threadId,requestId,body){
+  let clean;try{clean=validateMessage(threadId,requestId,body)}catch(err){throw new PilotError(err.message,'VALIDATION')}
+  const result=await rpc('kr_message_send_v1',{p_thread_id:threadId,p_request_id:requestId,p_body:clean});
+  if(!uuid.test(String(result)))throw new PilotError('Beskeden kunne ikke bekræftes.');
+  return result;
+ }
+ async function markMessagesRead(threadId,ids){
+  if(!uuid.test(threadId)||!Array.isArray(ids)||ids.length>50||ids.some(id=>!uuid.test(id)))throw new PilotError('Ugyldige beskeder.','VALIDATION');
+  const n=await rpc('kr_message_mark_read_v1',{p_thread_id:threadId,p_message_ids:[...new Set(ids)]});
+  if(!Number.isInteger(n)||n<0||n>ids.length)throw new PilotError('Læsestatus kunne ikke bekræftes.');
+  return n;
+ }
  async function quoteRows(role){
   const rows=await rpc(role==='company'?'kr_company_quotes_v1':'kr_customer_quotes_v1');
   try{return normalizeQuotes(rows)}catch(err){throw new PilotError(err.message,'API')}
@@ -274,7 +302,7 @@ export function createPilotClient({fetcher=globalThis.fetch,now=()=>Date.now()}=
   isOperator:async()=>(await rpc('kr_is_operator_v1'))===true,
   operatorQueue:async()=>normalizeQueue(await rpc('kr_operator_queue_v1')),operatorCounts:async()=>normalizeCounts(await rpc('kr_operator_counts_v1')),
   listingReview:async()=>one(await rpc('kr_my_listing_review_v1')),decideReview,
-  targetListing,createInquiry,closeInquiry,deleteClosedInquiry,inquiryContact,inquiryCount,companyLeadStages,companySubscription,setLeadStage,customerQuotes:()=>quoteRows('customer'),companyQuotes:()=>quoteRows('company'),saveQuote,withdrawQuote,chooseQuote,
+  targetListing,createInquiry,closeInquiry,deleteClosedInquiry,inquiryContact,inquiryCount,companyLeadStages,companySubscription,setLeadStage,messageInbox,startMessageThread,messagePage,sendMessage,markMessagesRead,customerQuotes:()=>quoteRows('customer'),companyQuotes:()=>quoteRows('company'),saveQuote,withdrawQuote,chooseQuote,
   myInquiries:async()=>array(await rpc('kr_my_inquiries_v1')),companyInquiries:async()=>array(await rpc('kr_company_inquiries_v1')),
   signIn,signUp,signOut,clear,getProfile,createProfile,getCompany,saveCompany,withdrawCompany,publishJob,closeJob,deleteClosedJob,contact,
   myJobs:async()=>array(await rpc('kr_my_jobs_v1')),relevantJobs:async()=>array(await rpc('kr_relevant_jobs_v1')),

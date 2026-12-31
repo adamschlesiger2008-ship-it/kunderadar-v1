@@ -156,3 +156,31 @@ test('estimate API forwards only source, price, version and choice; scoped reads
  assert.ok(calls.every(x=>x.auth==='Bearer '+token));
  await assert.rejects(cli.saveQuote('job',jobId,-1,''),/samlet pris/);assert.equal(calls.length,5);
 });
+
+test('messaging client uses only authorized thread and request IDs, exact read receipts and scoped inbox',async()=>{
+ const threadId='30000000-0000-4000-8000-000000000001',messageId='30000000-0000-4000-8000-000000000002',requestId='30000000-0000-4000-8000-000000000003',time='2026-12-29T10:00:00Z';
+ const thread={thread_id:threadId,kind:'job',source_id:jobId,source_title:'Fiktiv opgave',counterpart:'Firma',updated_at:time,unread_count:1};
+ const row={message_id:messageId,direction:'theirs',body:'Fiktiv besked',created_at:time,unread:true};
+ const calls=[];const cli=createPilotClient({fetcher:async(url,params)=>{
+  const path=new URL(url).pathname;
+  if(path.endsWith('/token'))return response({access_token:token,expires_in:3600});
+  if(path.endsWith('/user'))return response({id,email:'test@example.invalid',email_confirmed_at:time});
+  calls.push({path,body:JSON.parse(params.body),auth:params.headers.Authorization});
+  if(path.endsWith('/kr_message_inbox_v1'))return response([thread]);
+  if(path.endsWith('/kr_message_start_v1'))return response(threadId);
+  if(path.endsWith('/kr_message_thread_v1'))return response([row]);
+  if(path.endsWith('/kr_message_send_v1'))return response(messageId);
+  if(path.endsWith('/kr_message_mark_read_v1'))return response(1);
+  throw Error(path);
+ }});
+ await assert.rejects(cli.messageInbox(),/Log ind igen/);
+ await cli.signIn('test@example.invalid','synthetic-password');
+ assert.deepEqual(await cli.messageInbox(),[thread]);
+ assert.equal(await cli.startMessageThread('job',jobId,messageId),threadId);
+ assert.deepEqual(await cli.messagePage(threadId),[row]);assert.deepEqual(await cli.messagePage(threadId,messageId),[row]);
+ assert.equal(await cli.sendMessage(threadId,requestId,' Fiktivt svar '),messageId);
+ assert.equal(await cli.markMessagesRead(threadId,[messageId,messageId]),1);
+ assert.deepEqual(calls.map(x=>x.body),[{},{p_kind:'job',p_source_id:jobId,p_quote_id:messageId},{p_thread_id:threadId,p_before_id:null},{p_thread_id:threadId,p_before_id:messageId},{p_thread_id:threadId,p_request_id:requestId,p_body:'Fiktivt svar'},{p_thread_id:threadId,p_message_ids:[messageId]}]);
+ assert.ok(calls.every(x=>x.auth==='Bearer '+token));
+ await assert.rejects(cli.startMessageThread('job',jobId),/Ugyldig/);assert.equal(calls.length,6);
+});

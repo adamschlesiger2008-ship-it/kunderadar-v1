@@ -9,7 +9,7 @@ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||c
 const customer='10000000-0000-4000-8000-000000000001', firm='10000000-0000-4000-8000-000000000002', listingId='20000000-0000-4000-8000-000000000001';
 const recovery='10000000-0000-4000-8000-000000000003',inviteCode='KR-'+'A'.repeat(48),recoveryCode='KR-'+'B'.repeat(48);
 const tokens={[recovery]:'test-only-existing-token-1234567',[customer]:'test-only-customer-token-1234567',[firm]:'test-only-company-token-1234567'};
-const users=new Map(),jobs=new Map(),inquiries=new Map(),stages=new Map(),quotes=new Map();let activated=false,listing=null,approved=false,contactReads=0,inquiryReads=0,inquiryRetryOnce=true;const calls=[];
+const users=new Map(),jobs=new Map(),inquiries=new Map(),stages=new Map(),quotes=new Map(),threads=new Map();let messageRetryOnce=true,activated=false,listing=null,approved=false,contactReads=0,inquiryReads=0,inquiryRetryOnce=true;const calls=[];
 await mkdir('kr-screens',{recursive:true});
 try{
  const context=await browser.newContext({viewport:{width:390,height:900},deviceScaleFactor:1});
@@ -73,6 +73,39 @@ try{
   if(path.endsWith('/kr_company_subscription_v1')){
    assert.ok(uid===firm||uid===recovery);assert.deepEqual(body,{});
    return reply([{billing_status:uid===firm&&approved?'trial':'not_paying',plan_code:null,plan_name:null,monthly_amount_ore:null,paid_until:null,processor_connected:false,customer_mode:false,launch_price_ore:29900}]);
+  }
+  const visibleThread=t=>approved&&(uid===customer||uid===firm)&&(t.kind==='job'?jobs.get(t.source_id)?.status==='published':inquiries.get(t.source_id)?.status==='open');
+  const role=uid===customer?'person':'company';
+  if(path.endsWith('/kr_message_inbox_v1')){
+   assert.deepEqual(body,{});
+   return reply([...threads.values()].filter(visibleThread).map(t=>({thread_id:t.id,kind:t.kind,source_id:t.source_id,source_title:(t.kind==='job'?jobs:inquiries).get(t.source_id).title,counterpart:uid===customer?listing.company_name:'Privatkunde',updated_at:t.updated_at,unread_count:t.messages.filter(m=>m.sender!==role&&!m.read).length})).sort((a,b)=>b.updated_at.localeCompare(a.updated_at)));
+  }
+  if(path.endsWith('/kr_message_start_v1')){
+   assert.ok(uid===customer||uid===firm);assert.equal(approved,true);
+   const {p_kind:kind,p_source_id:source_id,p_quote_id:qid}=body;
+   if(kind==='job')assert.equal(quotes.get('job:'+source_id)?.quote_id,qid);else assert.equal(qid,null);
+   assert.ok(kind==='job'?jobs.get(source_id)?.status==='published':inquiries.get(source_id)?.status==='open');
+   let t=[...threads.values()].find(x=>x.kind===kind&&x.source_id===source_id);
+   if(!t){t={id:randomUUID(),kind,source_id,updated_at:new Date().toISOString(),messages:[]};threads.set(t.id,t)}
+   return reply(t.id);
+  }
+  if(path.endsWith('/kr_message_thread_v1')){
+   const t=threads.get(body.p_thread_id);if(!t||!visibleThread(t))return reply({},403);
+   let rows=[...t.messages].reverse();if(body.p_before_id)rows=rows.slice(rows.findIndex(m=>m.id===body.p_before_id)+1);
+   return reply(rows.slice(0,50).map(m=>({message_id:m.id,direction:m.sender===role?'mine':'theirs',body:m.body,created_at:m.created_at,unread:m.sender!==role&&!m.read})));
+  }
+  if(path.endsWith('/kr_message_send_v1')){
+   const t=threads.get(body.p_thread_id);if(!t||!visibleThread(t))return reply({},403);
+   const previous=t.messages.find(m=>m.sender===role&&m.request===body.p_request_id);
+   if(previous){assert.equal(previous.body,body.p_body);return reply(previous.id)}
+   const msg={id:randomUUID(),body:body.p_body,sender:role,request:body.p_request_id,created_at:new Date().toISOString(),read:false};
+   t.messages.push(msg);t.updated_at=msg.created_at;
+   if(messageRetryOnce){messageRetryOnce=false;return route.abort('failed')}return reply(msg.id);
+  }
+  if(path.endsWith('/kr_message_mark_read_v1')){
+   const t=threads.get(body.p_thread_id);if(!t||!visibleThread(t))return reply({},403);
+   let count=0;for(const m of t.messages)if(m.sender!==role&&!m.read&&body.p_message_ids.includes(m.id)){m.read=true;count++}
+   return reply(count);
   }
   if(path.endsWith('/kr_customer_quotes_v1')||path.endsWith('/kr_company_quotes_v1')){
    assert.deepEqual(body,{});const customerRead=path.endsWith('/kr_customer_quotes_v1');
@@ -179,6 +212,20 @@ try{
  await page.getByRole('button',{name:'Send prisforslag',exact:true}).click();
  await page.getByText('Prisforslaget er gemt og sendt til kunden i piloten.',{exact:true}).waitFor();
  assert.equal(quotes.size,1);assert.match(await page.locator('.quote-price').innerText(),/2.500 kr./);
+ await page.getByRole('button',{name:'Skriv til kunden',exact:true}).click();
+ await page.locator('#message-form [name=body]').fill('Fiktivt svar om terrassen');
+ await page.getByRole('button',{name:'Send besked',exact:true}).click();
+ await page.getByText('Beskeden kunne ikke bekræftes.',{exact:false}).waitFor();
+ assert.equal([...threads.values()][0].messages.length,1);
+ assert.equal(await page.locator('#message-form [name=body]').inputValue(),'Fiktivt svar om terrassen');
+ await page.getByRole('button',{name:'Send besked',exact:true}).click();
+ await page.getByText('Beskeden er sendt i KundeRadar.',{exact:true}).waitFor();
+ assert.equal([...threads.values()][0].messages.length,1);
+ const attempts=calls.filter(c=>c.path.endsWith('/kr_message_send_v1'));assert.equal(attempts.length,2);assert.equal(attempts[0].body.p_request_id,attempts[1].body.p_request_id);
+ await page.locator('.message-bubble').getByText('Fiktivt svar om terrassen',{exact:true}).waitFor();
+ await overflow();await page.screenshot({path:'kr-screens/390-pilot-company-inbox.png',fullPage:true});
+ await companyTab('jobs');
+
 
  await page.locator('[data-company-filter=jobs] [name=stage]').selectOption('new');
  await page.getByRole('button',{name:'Søg',exact:true}).click();await page.getByText('Ingen resultater matcher din søgning.').waitFor();
@@ -210,8 +257,36 @@ try{
  await page.getByRole('heading',{name:'Fiktiv direkte forespørgsel'}).waitFor();
  const sent=calls.filter(c=>c.path.endsWith('/kr_create_inquiry_v1'));assert.equal(sent.length,2);assert.equal(sent[0].body.p_request_id,sent[1].body.p_request_id);
  assert.equal(inquiries.size,1);assert.equal(new URL(page.url()).searchParams.get('firm'),null);
+ // Customer sees unread badge before opening a specific conversation.
+ await page.locator('[data-person-tab=messages] [data-unread-badge]').filter({hasText:/^1$/}).waitFor();
+ await page.locator('[data-person-tab=messages]').click();
+ await page.locator('.message-thread').filter({hasText:'Fiktiv terrassetest'}).click();
+ await page.locator('.message-bubble').getByText('Fiktivt svar om terrassen',{exact:true}).waitFor();
+ await page.waitForFunction(()=>document.querySelector('[data-person-tab=messages] [data-unread-badge]').hidden);
+ await page.locator('#message-form [name=body]').fill('Fiktivt svar fra kunden');
+ await page.getByRole('button',{name:'Send besked',exact:true}).click();await page.getByText('Beskeden er sendt i KundeRadar.',{exact:true}).waitFor();
+ // Open direct inquiry conversation even before a company quote exists.
+ await page.locator('[data-person-tab=overview]').click();
+ const inquiryForChat=page.locator('article.card').filter({has:page.getByRole('heading',{name:'Fiktiv direkte forespørgsel',exact:true})});
+ await inquiryForChat.getByRole('button',{name:'Skriv til virksomheden',exact:true}).click();
+ await page.locator('#message-form [name=body]').fill('Fiktivt spørgsmål om den direkte opgave');
+ await page.getByRole('button',{name:'Send besked',exact:true}).click();await page.getByText('Beskeden er sendt i KundeRadar.',{exact:true}).waitFor();
+ assert.equal(threads.size,2);
+ await page.locator('[data-person-tab=overview]').click();
+ await page.getByRole('heading',{name:'Fiktiv direkte forespørgsel',exact:true}).waitFor();
+
  await overflow();await page.screenshot({path:'kr-screens/390-pilot-direct-customer.png',fullPage:true});
  await page.getByRole('button',{name:'Log ud'}).click();await login('firma@example.invalid');
+ await page.locator('[data-company-tab=messages] [data-unread-badge]').filter({hasText:/^2$/}).waitFor();
+ await companyTab('messages');
+ await page.locator('.message-thread').filter({hasText:'Fiktiv terrassetest'}).click();
+ await page.locator('.message-bubble').getByText('Fiktivt svar fra kunden',{exact:true}).waitFor();
+ await page.locator('[data-company-tab=messages] [data-unread-badge]').filter({hasText:/^1$/}).waitFor();
+ await page.locator('.message-thread').filter({hasText:'Fiktiv direkte forespørgsel'}).click();
+ await page.locator('.message-bubble').getByText('Fiktivt spørgsmål om den direkte opgave',{exact:true}).waitFor();
+ await page.waitForFunction(()=>document.querySelector('[data-company-tab=messages] [data-unread-badge]').hidden);
+ await page.locator('#message-form [name=body]').fill('Fiktivt svar på direkte opgave');
+ await page.getByRole('button',{name:'Send besked',exact:true}).click();await page.getByText('Beskeden er sendt i KundeRadar.',{exact:true}).waitFor();
  await companyTab('jobs');assert.equal(await page.locator('.company-lead .lead-stage').innerText(),'Kontaktet','stage survives login');
  await companyTab('inquiries');await page.getByRole('heading',{name:'Fiktiv direkte forespørgsel'}).waitFor();
  assert.equal(await page.locator('.pilot-metrics article').first().locator('strong').innerText(),'1');assert.equal(inquiryReads,0);
@@ -230,6 +305,27 @@ try{
  const storage=await page.evaluate(()=>({local:localStorage.length,session:sessionStorage.length,url:location.href}));assert.equal(storage.local,0);assert.equal(storage.session,0);assert.ok(!storage.url.includes('token'));
  await page.getByRole('button',{name:'Log ud'}).click();await login('kunde@example.invalid');
  await page.getByRole('heading',{name:'Fiktiv direkte forespørgsel'}).waitFor();
+ // Focus-based background update uses the same polling routine as the timer.
+ await page.locator('[data-person-tab=messages] [data-unread-badge]').filter({hasText:/^1$/}).waitFor();
+ await page.locator('[data-person-tab=messages]').click();
+ await page.locator('.message-thread').filter({hasText:'Fiktiv direkte forespørgsel'}).click();
+ await page.locator('.message-bubble').getByText('Fiktivt svar på direkte opgave',{exact:true}).waitFor();
+ await page.waitForFunction(()=>document.querySelector('[data-person-tab=messages] [data-unread-badge]').hidden);
+ await page.locator('#message-form [name=body]').fill('Kladde som ikke må forsvinde');
+ const directThread=[...threads.values()].find(t=>t.kind==='inquiry');
+ directThread.messages.push({id:randomUUID(),body:'Ny fiktiv besked',sender:'company',request:randomUUID(),created_at:new Date().toISOString(),read:false});
+ directThread.updated_at=new Date().toISOString();
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+ await page.locator('[data-person-tab=messages] [data-unread-badge]').filter({hasText:/^1$/}).waitFor();
+ assert.equal(await page.locator('#message-form [name=body]').inputValue(),'Kladde som ikke må forsvinde');
+ await page.getByRole('button',{name:'Opdater samtale',exact:true}).click();
+ await page.locator('.message-bubble').getByText('Ny fiktiv besked',{exact:true}).waitFor();
+ assert.equal(await page.locator('#message-form [name=body]').inputValue(),'Kladde som ikke må forsvinde');
+ await page.waitForFunction(()=>document.querySelector('[data-person-tab=messages] [data-unread-badge]').hidden);
+ await overflow();await page.screenshot({path:'kr-screens/390-pilot-customer-inbox.png',fullPage:true});
+ for(const width of [320,768,1440]){await page.setViewportSize({width,height:900});await overflow()}
+ await page.setViewportSize({width:390,height:900});
+ await page.locator('[data-person-tab=overview]').click();
  const jobCard=page.locator('article.card').filter({has:page.getByRole('heading',{name:'Fiktiv terrassetest',exact:true})});
  const inquiryCard=page.locator('article.card').filter({has:page.getByRole('heading',{name:'Fiktiv direkte forespørgsel',exact:true})});
  await jobCard.getByText('2.500 kr.',{exact:true}).waitFor();await inquiryCard.getByText('900 kr.',{exact:true}).waitFor();
@@ -259,6 +355,9 @@ try{
  await page.getByText('Lukket',{exact:true}).waitFor();await page.getByRole('button',{name:'Slet lukket opgave'}).click();await page.getByRole('button',{name:'Fortryd'}).click();assert.equal(jobs.size,1);await page.getByRole('button',{name:'Slet lukket opgave'}).click();await page.getByRole('button',{name:'Bekræft sletning'}).click();await page.getByText('Du har endnu ingen prøveopgaver.').waitFor();assert.equal(jobs.size,0);await page.getByRole('button',{name:'Log ud'}).click();
  await login('firma@example.invalid');await companyTab('jobs');
  await page.getByText('Ingen åbne prøveopgaver matcher din branche endnu.').waitFor();
+ await companyTab('messages');await page.getByText('Ingen samtaler endnu.',{exact:false}).waitFor();
+ await companyTab('jobs');
+
  assert.equal(await page.getByRole('button',{name:'Vis kontakt'}).count(),0);
  await companyTab('inquiries');await page.getByText('Ingen direkte kundehenvendelser endnu.').waitFor();assert.equal(await page.locator('.pilot-metrics article').first().locator('strong').innerText(),'0');
  await page.reload();await page.getByRole('heading',{name:'Log ind på KundeRadar'}).waitFor();
@@ -275,6 +374,6 @@ try{
  await page.getByRole('button',{name:'Indløs invitation'}).click();await page.getByRole('heading',{name:'Hej Fiktiv eksisterende!'}).waitFor();
  assert.equal(users.get(recovery).account_type,'company');assert.equal(await page.locator('#invite-redeem-form').count(),0);
  assert.deepEqual(errors,[]);
- console.log('Pilot browser flows: verified login, separate profiles, atomic job, pending/approved firm, relevant jobs, direct profile deep link, inquiry idempotency, exact recipient count, contact on demand, price proposal, interest, revision, withdrawal, close/delete, logout and no token storage. Mock API only.');
+ console.log('Pilot browser flows: verified login, separate profiles, atomic job, pending/approved firm, relevant jobs, direct profile deep link, inquiry idempotency, exact recipient count, contact on demand, price proposal, interest, revision, withdrawal, private chat, unread badges, message retry, close/delete, logout and no token storage. Mock API only.');
  await context.close();
 }finally{await browser.close()}

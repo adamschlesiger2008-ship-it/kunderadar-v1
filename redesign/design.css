@@ -275,3 +275,61 @@ strong {font-weight:680}
 .mfa-key summary{cursor:pointer;font-weight:650}
 .mfa-key code{display:block;word-break:break-all;border-radius:8px;padding:12px;background:var(--subtle);margin:12px 0;font-size:1rem}
 .mfa-key small{display:block;color:var(--muted)}
+
+/* Company workspace — established KundeRadar navy/green palette. */
+.company-workspace{gap:16px;background:#f8fafc;min-height:75vh}
+.company-header{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap}
+.company-header .section-heading{min-width:0;flex:1}
+.company-header-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.company-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;padding:5px;border:1px solid var(--border);border-radius:11px;background:white}
+.company-nav-item{min-height:44px;padding:8px 7px;background:transparent;color:var(--navy);border:0;border-radius:7px;font-size:13px;font-weight:650;overflow-wrap:anywhere}
+.company-nav-item:hover{background:#edf5ef}
+.company-nav-item[aria-current="page"]{background:var(--navy);color:white}
+.company-section{display:grid;gap:13px;min-width:0}
+.company-overview-callout{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;border-left:4px solid var(--green-dark)}
+.company-overview-callout>div{display:grid;gap:8px;min-width:0;flex:1}
+.company-overview-callout>div>.button{justify-self:start}
+.company-quick-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.company-quick{display:grid;align-content:start;gap:9px;min-width:0}
+.company-quick p{font-size:14px}
+.company-quick .button{margin-top:auto}
+.company-progress-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.company-progress-grid>div{display:grid;gap:8px;align-content:start;padding:9px;border-radius:8px;background:var(--subtle)}
+.company-progress-grid .pill{white-space:normal;justify-self:start;text-align:center}
+.company-progress-grid strong{font-size:22px}
+.company-filter{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.3fr) auto auto;gap:8px;align-items:end}
+.company-filter .button{min-height:43px}
+.company-lead{display:grid;gap:10px}
+.company-lead-meta{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;color:var(--muted);font-size:14px}
+.company-lead>.button{justify-self:start}
+.company-lead .opportunity-label{margin:0}
+.lead-stage-form{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:10px;border-top:1px solid var(--border);padding-top:12px}
+.lead-stage[data-stage="new"]{background:#edf1f5;color:#465363}
+.lead-stage[data-stage="contacted"]{background:#e8f1fb;color:#235587}
+.lead-stage[data-stage="quote_sent"]{background:#fff3dc;color:#79510b}
+.lead-stage[data-stage="won"]{background:#e2f5e8;color:#146538}
+.lead-stage[data-stage="not_relevant"]{background:#f1f3f5;color:#53616e}
+.company-contact{display:grid;gap:4px}
+.company-contact .button{justify-self:start}
+.company-plan{display:grid;gap:16px}
+.company-subscription-price{display:grid;gap:3px;margin-top:12px}
+.company-subscription-price strong{font-size:clamp(23px,4vw,30px);color:var(--navy)}
+.company-subscription-price span{color:var(--muted)}
+.company-facts{margin:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.company-facts>div{padding:10px;background:var(--subtle);border-radius:8px}
+.company-facts dt{color:var(--muted);font-size:13px}
+.company-facts dd{margin:3px 0 0;font-weight:650;font-size:14px;overflow-wrap:anywhere}
+.company-launch{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}
+.company-launch>div{flex:1;min-width:0}
+.company-launch strong{font-size:24px;color:var(--green-dark)}
+.company-launch small{display:block;font-weight:500}
+.company-footer{border-top:1px solid var(--border);padding-top:12px}
+@media(min-width:700px){.company-nav{grid-template-columns:repeat(6,minmax(0,1fr))}}
+@media(max-width:600px){
+ .company-header-actions{width:100%}.company-quick-grid{grid-template-columns:1fr}
+ .company-progress-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .company-filter{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .company-filter .field{grid-column:span 2}
+ .company-facts{grid-template-columns:1fr}
+}
+@media(max-width:360px){.lead-stage-form{grid-template-columns:1fr}.company-nav-item{font-size:12px;padding:8px 3px}}

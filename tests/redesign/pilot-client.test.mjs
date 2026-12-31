@@ -93,3 +93,21 @@ test('operator MFA verifies the factor and upgrades the in-memory session before
  assert.equal(cli.sessionExpiresAt(),3601000);
  assert.equal(calls.filter(c=>c.path.endsWith('/kr_operator_require_mfa_v1')).length,1);
 });
+
+test('company workspace sends only own scoped stage and live subscription requests',async()=>{
+ const calls=[];const cli=createPilotClient({fetcher:async(url,params)=>{
+  const path=new URL(url).pathname,body=params.body?JSON.parse(params.body):null;calls.push({path,body});
+  if(path.endsWith('/token'))return response({access_token:token,expires_in:3600});
+  if(path.endsWith('/user'))return response({id,email:'firma@example.invalid',email_confirmed_at:'2026-12-29T00:00:00Z'});
+  if(path.endsWith('/kr_company_lead_stages_v1'))return response([{kind:'job',source_id:jobId,stage:'contacted',updated_at:'2026-12-29T00:00:00Z'}]);
+  if(path.endsWith('/kr_company_subscription_v1'))return response([{billing_status:'trial',plan_code:null,plan_name:null,monthly_amount_ore:null,paid_until:null,processor_connected:false,customer_mode:false,launch_price_ore:29900}]);
+  if(path.endsWith('/kr_company_set_lead_stage_v1'))return response(body.p_stage);
+  throw Error(path);
+ }});
+ await cli.signIn('firma@example.invalid','synthetic-password');
+ assert.equal((await cli.companyLeadStages()).get('job:'+jobId),'contacted');
+ assert.equal((await cli.companySubscription()).launch_price_ore,29900);
+ await assert.rejects(cli.setLeadStage('job',jobId,'administrator'),/Ugyldig/);
+ assert.equal(await cli.setLeadStage('job',jobId,'quote_sent'),'quote_sent');
+ assert.deepEqual(calls.filter(c=>c.path.includes('/rest/v1')).map(c=>c.body),[{},{},{p_kind:'job',p_source_id:jobId,p_stage:'quote_sent'}]);
+});

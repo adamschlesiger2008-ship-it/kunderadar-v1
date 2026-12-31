@@ -1,6 +1,7 @@
 import {PILOT_URL,PILOT_KEY,PILOT_REDIRECT,PILOT_SIGNUP_ENABLED} from './pilot-config.mjs';
 import {BRANCHES,safeWebsite,safeReviewLink,validateDraft,fetchPublicListing,isListingId} from './model.mjs';
 import {normalizeBillingSettings,normalizeBillingSummary,normalizeBillingPlans,normalizeBillingRows,normalizeBillingHistory,validateTestBillingAction} from './billing-model.mjs';
+import {normalizeLeadStages,normalizeCompanySubscription,validateLeadStage} from './company-model.mjs';
 import {validateReviewDecision,normalizeQueue,normalizeCounts} from './operator-model.mjs';
 export const REGIONS=['Hovedstaden','Sjælland','Syddanmark','Midtjylland','Nordjylland','Hele Danmark'];
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -189,6 +190,14 @@ export function createPilotClient({fetcher=globalThis.fetch,now=()=>Date.now()}=
  async function deleteClosedInquiry(id){if(!uuid.test(id))throw new PilotError('Ugyldig forespørgsel.');return (await rpc('kr_delete_closed_inquiry_v1',{p_inquiry_id:id}))===true}
  async function inquiryContact(id){if(!uuid.test(id))throw new PilotError('Ugyldig forespørgsel.');return one(await rpc('kr_inquiry_contact_v1',{p_inquiry_id:id}))}
  async function inquiryCount(){const n=await rpc('kr_company_inquiry_count_v1');if(typeof n!=='number'||!Number.isSafeInteger(n)||n<0)throw new PilotError('Uventet antal forespørgsler.');return n}
+ async function companyLeadStages(){return normalizeLeadStages(await rpc('kr_company_lead_stages_v1'))}
+ async function companySubscription(){const v=one(await rpc('kr_company_subscription_v1'));if(!v)throw new PilotError('Abonnementsstatus kunne ikke bekræftes.','API');return normalizeCompanySubscription(v)}
+ async function setLeadStage(kind,id,stage){
+  try{validateLeadStage(kind,id,stage)}catch(err){throw new PilotError(err.message,'VALIDATION')}
+  const result=await rpc('kr_company_set_lead_stage_v1',{p_kind:kind,p_source_id:id,p_stage:stage});
+  if(result!==stage)throw new PilotError('Arbejdsstatus kunne ikke bekræftes.');
+  return result;
+ }
  async function decideReview(row,action,reason,checks){
   try{validateReviewDecision(row,action,reason,checks)}catch(err){throw new PilotError(err.message,'VALIDATION')}
   const result=await rpc('kr_operator_decide_v1',{p_listing_id:row.id,p_review_version:row.review_version,p_action:action,p_reason_code:reason,p_checks_completed:checks===true});
@@ -214,7 +223,7 @@ export function createPilotClient({fetcher=globalThis.fetch,now=()=>Date.now()}=
   isOperator:async()=>(await rpc('kr_is_operator_v1'))===true,
   operatorQueue:async()=>normalizeQueue(await rpc('kr_operator_queue_v1')),operatorCounts:async()=>normalizeCounts(await rpc('kr_operator_counts_v1')),
   listingReview:async()=>one(await rpc('kr_my_listing_review_v1')),decideReview,
-  targetListing,createInquiry,closeInquiry,deleteClosedInquiry,inquiryContact,inquiryCount,
+  targetListing,createInquiry,closeInquiry,deleteClosedInquiry,inquiryContact,inquiryCount,companyLeadStages,companySubscription,setLeadStage,
   myInquiries:async()=>array(await rpc('kr_my_inquiries_v1')),companyInquiries:async()=>array(await rpc('kr_company_inquiries_v1')),
   signIn,signUp,signOut,clear,getProfile,createProfile,getCompany,saveCompany,withdrawCompany,publishJob,closeJob,deleteClosedJob,contact,
   myJobs:async()=>array(await rpc('kr_my_jobs_v1')),relevantJobs:async()=>array(await rpc('kr_relevant_jobs_v1')),

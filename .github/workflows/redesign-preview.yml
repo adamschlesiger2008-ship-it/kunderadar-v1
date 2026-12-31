@@ -36,6 +36,7 @@ jobs:
           node --check redesign/model.mjs
           node --check redesign/pilot-client.mjs
           node --check redesign/pilot-ui.mjs
+          node --check redesign/company-model.mjs
           node --check redesign/operator-ui.mjs
           node --check redesign/operator-model.mjs
           node --check redesign/billing-model.mjs

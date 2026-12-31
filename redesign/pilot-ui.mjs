@@ -1,13 +1,15 @@
 import {PILOT_SIGNUP_ENABLED} from './pilot-config.mjs';
-import {createPilotClient,REGIONS,validateJob,validateInquiry} from './pilot-client.mjs';
+import {createPilotClient,PilotError,REGIONS,validateJob,validateInquiry} from './pilot-client.mjs';
 import {BRANCHES,escapeHTML as e,safeTel,safeMail,formatBranch,fullNumber,isListingId} from './model.mjs';
 import {normalizeCompanyDashboard} from './dashboard-data.mjs';
 import {reviewLabel,reasonLabel} from './operator-model.mjs';
+import {LEAD_STAGES,leadKey,filterCompanyLeads,filterCompanyTenders} from './company-model.mjs';
+import {billingLabel,formatMoney} from './billing-model.mjs';
 const main=document.getElementById('pilot-main');
 const client=createPilotClient();
 function requestedFirm(){const ids=new URLSearchParams(location.search).getAll('firm');return ids.length===1&&isListingId(ids[0])?ids[0].toLowerCase():null}
 function initialState(){return {user:null,profile:null,listing:null,overview:null,review:null,jobs:[],tenders:[],deleteId:null,mode:'signin',busy:false,error:'',notice:'',jobDraft:null,pendingId:null,pendingFingerprint:null,contacts:new Map(),
- inquiries:[],inquiryCount:0,inquiryContacts:new Map(),deleteInquiryId:null,targetId:requestedFirm(),target:null,targetStatus:'idle',inquiryDraft:null,inquiryPendingId:null,inquiryFingerprint:null}}
+ inquiries:[],inquiryCount:0,inquiryContacts:new Map(),deleteInquiryId:null,targetId:requestedFirm(),target:null,targetStatus:'idle',inquiryDraft:null,inquiryPendingId:null,inquiryFingerprint:null,companyTab:'overview',companyDraft:null,leadStages:null,subscription:null,contactExpiresAt:0,companyFilters:{inquiries:{search:'',stage:'all'},jobs:{search:'',stage:'all'},tenders:{search:''}}}}
 let state=initialState();
 function clearTarget(){
  state.targetId=null;state.target=null;state.targetStatus='idle';state.inquiryDraft=null;state.inquiryPendingId=null;state.inquiryFingerprint=null;
@@ -68,13 +70,42 @@ function customerInquiries(){
  (state.inquiries.length?state.inquiries.map(i=>'<article class="card"><div class="row"><h3>'+e(i.title)+'</h3><span class="pill">'+e(statusLabel(i.status))+'</span></div><p>Til: <strong>'+e(i.recipient_name)+'</strong> · '+e(i.city)+'</p><small>'+e(date(i.created_at))+'</small><p class="pilot-description">'+e(i.description)+'</p>'+
  (i.status!=='closed'?'<button type="button" class="button button-outline" data-close-inquiry="'+e(i.id)+'">Luk forespørgslen</button>':state.deleteInquiryId===i.id?'<div class="notice"><strong>Slet forespørgslen og kontaktoplysninger permanent?</strong><p>Virksomheden kan allerede ikke længere se den lukkede forespørgsel.</p><div class="row"><button class="button button-outline" type="button" data-cancel-delete-inquiry>Fortryd</button><button class="button danger" type="button" data-confirm-delete-inquiry="'+e(i.id)+'">Bekræft sletning</button></div></div>':'<button type="button" class="button button-outline" data-request-delete-inquiry="'+e(i.id)+'">Slet lukket forespørgsel</button>')+'</article>').join(''):empty('Du har endnu ingen direkte forespørgsler.'));
 }
-function companyInquiries(){
- return '<h2>Direkte kundehenvendelser</h2><p>Kun forespørgsler sendt direkte til din virksomhed. Vis kontakt, når du har brug for den.</p>'+
- (state.inquiries.length?state.inquiries.map(i=>{
- const c=state.inquiryContacts.get(i.id),tel=c&&safeTel(c.phone),mail=c&&safeMail(c.email);
- return '<article class="card"><span class="opportunity-label">Direkte forespørgsel</span><h3>'+e(i.title)+'</h3><p>'+e(i.city)+'</p><p class="pilot-description">'+e(i.description)+'</p><small>'+e(date(i.created_at))+'</small>'+
- (c?'<div class="notice"><strong>Kontakt til forespørgsel</strong><p>'+(tel?'<a href="'+e(tel)+'">'+e(c.phone)+'</a>':'Telefon ikke tilgængelig')+'</p>'+(mail?'<p><a href="'+e(mail)+'">'+e(c.email)+'</a></p>':'')+'<small>Kontakt kun om denne forespørgsel.</small></div>':'<button type="button" class="button button-outline" data-inquiry-contact="'+e(i.id)+'">Vis kontakt til forespørgsel</button>')+'</article>';
- }).join(''):empty(state.overview?.active?'Ingen direkte kundehenvendelser endnu.':'Direkte kundehenvendelser kræver godkendt virksomhedsprofil og aktiv adgang.'));
+const COMPANY_TABS={overview:'Overblik',inquiries:'Henvendelser',jobs:'Kundeopgaver',tenders:'Udbud',profile:'Min profil',subscription:'Abonnement'};
+function companyTabButton(tab,label,extra='button-outline'){
+ return '<button type="button" class="button '+extra+'" data-company-tab="'+tab+'">'+e(label||COMPANY_TABS[tab])+'</button>';
+}
+const companyStage=(kind,id)=>state.leadStages?.get(leadKey(kind,id))||'new';
+function stageForm(kind,id){
+ if(!state.leadStages)return '<small>Arbejdsstatus kunne ikke hentes. Opdatér før du ændrer den.</small>';
+ const stage=companyStage(kind,id);
+ return '<form class="lead-stage-form" data-lead-stage="'+kind+'" data-source-id="'+e(id)+'"><label class="field"><span>Din arbejdsstatus</span><select name="stage" required>'+Object.entries(LEAD_STAGES).map(([k,v])=>'<option value="'+k+'" '+(k===stage?'selected':'')+'>'+e(v)+'</option>').join('')+'</select></label><button class="button button-outline" type="submit">Gem status</button></form>';
+}
+function companyFilter(tab){
+ const f=state.companyFilters[tab];
+ const stages=tab==='tenders'||!state.leadStages?'':'<label class="field"><span>Arbejdsstatus</span><select name="stage"><option value="all">Alle statusser</option>'+Object.entries(LEAD_STAGES).map(([k,v])=>'<option value="'+k+'" '+(k===f.stage?'selected':'')+'>'+e(v)+'</option>').join('')+'</select></label>';
+ return '<form class="card company-filter" data-company-filter="'+tab+'"><label class="field"><span>Søg</span>'+input('search',f.search,'search','maxlength="160" placeholder="Opgave, by eller nøgleord"')+'</label>'+stages+'<button type="submit" class="button">Søg</button><button type="button" class="button button-outline" data-reset-company-filter="'+tab+'">Nulstil</button></form>';
+}
+function companyLeadCard(kind,j){
+ const inquiry=kind==='inquiry',c=(inquiry?state.inquiryContacts:state.contacts).get(j.id),tel=c&&safeTel(c.phone),mail=c&&safeMail(c.email);
+ const stage=companyStage(kind,j.id);
+ return '<article class="card company-lead"><div class="row"><span class="opportunity-label">'+(inquiry?'Direkte forespørgsel':'Åben prøveopgave')+'</span>'+(state.leadStages?'<span class="pill lead-stage" data-stage="'+stage+'">'+e(LEAD_STAGES[stage])+'</span>':'')+'</div><h3>'+e(j.title)+'</h3><div class="company-lead-meta"><span>'+e(inquiry?j.city:[formatBranch(j.industry),j.city].filter(Boolean).join(' · '))+'</span><small>'+e(date(j.created_at))+'</small></div><p class="pilot-description">'+e(j.description)+'</p>'+
+ (c?'<div class="notice company-contact"><strong>'+ (inquiry?'Kontakt til forespørgsel':'Kontaktoplysninger')+'</strong><p>'+(tel?'<a href="'+e(tel)+'">'+e(c.phone)+'</a>':'Telefon ikke tilgængelig')+'</p>'+(mail?'<p><a href="'+e(mail)+'">'+e(c.email)+'</a></p>':'')+'<small>Kontakt kun om denne '+(inquiry?'forespørgsel':'opgave')+'.</small><button type="button" class="button button-quiet" data-hide-company-contact="'+kind+'" data-source-id="'+e(j.id)+'">Skjul kontakt</button></div>':'<button type="button" class="button button-outline" '+(inquiry?'data-inquiry-contact':'data-contact')+'="'+e(j.id)+'">'+(inquiry?'Vis kontakt til forespørgsel':'Vis kontakt')+'</button>')+stageForm(kind,j.id)+'</article>';
+}
+function companyLeads(tab){
+ const inquiry=tab==='inquiries',kind=inquiry?'inquiry':'job',all=inquiry?state.inquiries:state.jobs;
+ const title=inquiry?'Direkte kundehenvendelser':'Relevante kundeopgaver';
+ const intro=inquiry?'Kun forespørgsler sendt direkte til din virksomhed.':'Åbne opgaver i din godkendte branche, hvor privatkunden har givet kontaktaccept.';
+ if(!state.overview?.active)return '<section class="card company-section"><h2>'+title+'</h2><p>'+e(intro)+'</p>'+empty(inquiry?'Direkte kundehenvendelser kræver godkendt virksomhedsprofil og aktiv adgang.':'Du får adgang til opgaver, når din virksomhedsprofil er godkendt og din prøveperiode er aktiv.')+'</section>';
+ const rows=filterCompanyLeads(all,kind,state.leadStages||new Map(),state.leadStages?state.companyFilters[tab]:{...state.companyFilters[tab],stage:'all'});
+ return '<section class="company-section"><h2>'+title+'</h2><p>'+e(intro)+' Din arbejdsstatus er kun synlig for din virksomhed; den sender ikke en besked til kunden.</p>'+companyFilter(tab)+
+ '<p class="small">'+rows.length+' af '+all.length+' viste '+(inquiry?'henvendelser':'opgaver')+(all.length===100?' · Seneste 100':'')+'</p>'+
+ (rows.length?rows.map(j=>companyLeadCard(kind,j)).join(''):empty(all.length?'Ingen resultater matcher din søgning.':inquiry?'Ingen direkte kundehenvendelser endnu.':'Ingen åbne prøveopgaver matcher din branche endnu.'))+'</section>';
+}
+function companyTenders(){
+ const all=state.tenders,rows=filterCompanyTenders(all,state.companyFilters.tenders.search);
+ return '<section class="company-section"><h2>Offentlige udbud · TED</h2><p>Gennemgåede, åbne udbud i din branche. Frist og originalt udbud fremgår af kilden.</p>'+
+ (state.overview?.active?companyFilter('tenders')+'<p class="small">'+rows.length+' af '+all.length+' viste udbud'+(all.length===100?' · Seneste 100':'')+'</p>':'')+
+ (rows.length?rows.map(t=>{const url=safeTed(t.source_url);return '<article class="card company-lead"><span class="opportunity-label">Gennemgået TED-udbud</span><h3>'+e(t.title)+'</h3><p>'+e(t.authority)+' · '+e(t.geography)+'</p><p class="pilot-description">'+e(t.description)+'</p><small>Frist: '+e(date(t.deadline))+'</small>'+(url?'<a class="button button-outline" href="'+e(url)+'" target="_blank" rel="noopener noreferrer">Se originalt udbud på TED</a>':'')+'</article>'}).join(''):empty(state.overview?.active?(all.length?'Ingen udbud matcher din søgning.':'Ingen gennemgåede åbne udbud i din branche endnu.'):'Udbud kræver en godkendt aktiv virksomhedsprofil.'))+'</section>';
 }
 function clientPage(){
  const d=state.jobDraft||{};
@@ -94,7 +125,7 @@ function clientPage(){
  accountFooter()+'</div>';
 }
 function listingForm(){
- const l=state.listing||{};
+ const saved=state.listing||{},l={...saved,...(state.companyDraft||{})};
  const branch=BRANCHES.includes(l.industry)?l.industry:'Tømrer';
  const review=state.review;
  return '<section class="card"><div class="row"><h2>Virksomhedsprofil</h2><span class="pill">'+(l.id&&review?e(reviewLabel(review.review_status)):l.approved?'Godkendt':l.id?'Afventer godkendelse':'Ikke oprettet')+'</span></div>'+
@@ -114,25 +145,43 @@ function listingForm(){
  field('Trustpilot-profillink (valgfrit)','review_profile_url',input('review_profile_url',l.review_profile_url||'','url','maxlength="300" placeholder="https://dk.trustpilot.com/review/..."'))+
  '<label class="pilot-choice"><input type="checkbox" name="public_contact_consent" required '+(l.public_contact_consent?'checked':'')+'><span>Disse testkontaktoplysninger må vises i det offentlige pilotkatalog efter manuel godkendelse.</span></label>'+
  '<button class="button full" type="submit">Gem virksomhedsprofil</button></form>'+
- (l.id&&l.public_contact_consent?'<button class="button button-outline full" data-withdraw="'+e(l.id)+'" type="button">Fjern samtykke og skjul profil</button>':'')+'</section>';
+ (saved.id&&saved.public_contact_consent?'<button class="button button-outline full" data-withdraw="'+e(l.id)+'" type="button">Fjern samtykke og skjul profil</button>':'')+'</section>';
+}
+function companyAccess(){
+ const o=state.overview;
+ return o?.active?'Aktiv prøveadgang':state.listing?.approved?'Adgang ikke aktiv':state.listing?'Afventer godkendelse':'Opret din virksomhedsprofil';
+}
+function subscriptionView(){
+ const s=state.subscription,o=state.overview;
+ if(!s)return '<section class="card company-section"><h2>Mit abonnement</h2><p>Abonnementsstatus kunne ikke hentes. Opdatér, før du lægger oplysningerne til grund.</p></section>';
+ const summary=s.plan_name?'<div class="company-subscription-price"><strong>'+e(s.plan_name)+'</strong><span>'+e(formatMoney(s.monthly_amount_ore))+' / md. ekskl. moms</span></div>':'<div class="company-subscription-price"><strong>Intet betalt abonnement</strong><span>'+e(billingLabel(s.billing_status))+'</span></div>';
+ return '<section class="company-section"><h2>Mit abonnement</h2><div class="card company-plan"><div><span class="pill">'+e(billingLabel(s.billing_status))+'</span>'+summary+'</div><dl class="company-facts"><div><dt>Adgang til platformen</dt><dd>'+e(companyAccess())+'</dd></div><div><dt>Prøveadgang til</dt><dd>'+ (o?.accessUntil?e(date(new Date(o.accessUntil).toISOString())):'Ingen aktiv periode')+'</dd></div><div><dt>Betalt periode til</dt><dd>'+ (s.paid_until?e(date(s.paid_until)):'Ikke registreret')+'</dd></div></dl>'+
+ '<div class="notice"><strong>'+(!s.processor_connected?'Betalingsløsning ikke tilkoblet':'Betalingsoversigt')+'</strong><p>'+(!s.processor_connected?'Der opkræves ikke penge i piloten. Du kan ikke købe, ændre eller opsige et abonnement her endnu.':'Her vises kun din registrerede abonnementsstatus. Administration af betaling er endnu ikke tilgængelig her.')+'</p></div></div>'+
+ (s.launch_price_ore!==null?'<article class="card company-launch"><div><h3>Introduktionspakken</h3><p>Planlagt til lanceringen. Virksomhedsprofil, direkte henvendelser og relevante kundeopgaver.</p></div><strong>'+e(formatMoney(s.launch_price_ore))+' <small>/ md. ekskl. moms</small></strong></article>':'')+'</section>';
+}
+function companyOverview(){
+ const o=state.overview,s=state.subscription;
+ const active=o?.active;
+ let next;
+ if(!state.listing?.id)next='<h2>Opret din virksomhedsprofil</h2><p>Udfyld virksomhedens oplysninger og send profilen til gennemgang. Derefter kan den blive synlig i kataloget.</p>'+companyTabButton('profile','Opret virksomhedsprofil','');
+ else if(!active)next='<h2>'+e(state.review?reviewLabel(state.review.review_status):companyAccess())+'</h2><p>'+e(state.review?.reason_code?reasonLabel(state.review.reason_code):'Din virksomhedsprofil skal være godkendt med aktiv adgang, før du kan modtage kundehenvendelser.')+'</p>'+companyTabButton('profile','Se din profil');
+ else next='<h2>Din profil er synlig</h2><p>Find relevante opgaver og direkte tilbudsforespørgsler fra privatkunder.</p>'+companyTabButton('inquiries','Se henvendelser','');
+ const stages=state.leadStages;
+ const progress=active&&stages?'<section class="card company-progress"><h2>Din opfølgning</h2><p>Arbejdsstatus på de åbne opgaver og henvendelser, der vises i kontrolpanelet.</p><div class="company-progress-grid">'+Object.entries(LEAD_STAGES).map(([stage,label])=>{const count=[...state.jobs.map(j=>companyStage('job',j.id)),...state.inquiries.map(i=>companyStage('inquiry',i.id))].filter(x=>x===stage).length;return '<div><span class="pill lead-stage" data-stage="'+stage+'">'+e(label)+'</span><strong>'+fullNumber(count)+'</strong></div>'}).join('')+'</div></section>':'';
+ return '<section class="card company-overview-callout"><div>'+next+'</div>'+(active&&state.listing?.id?'<a class="button button-outline" href="./index.html?catalog=pilot#find-virksomhed">Se pilotkatalog</a>':'')+'</section>'+progress+
+ '<div class="company-quick-grid">'+
+ [['inquiries','Direkte henvendelser','Følg op på forespørgsler fra privatkunder.'],['jobs','Relevante kundeopgaver','Find og markér opgaver i din branche.'],['tenders','Offentlige udbud',fullNumber(state.tenders.length)+' gennemgåede TED-udbud på listen.']].map(([tab,title,desc])=>'<article class="card company-quick"><h3>'+e(title)+'</h3><p>'+e(desc)+'</p>'+companyTabButton(tab,'Åbn '+COMPANY_TABS[tab].toLocaleLowerCase('da-DK'))+'</article>').join('')+'</div>'+
+ '<section class="card company-overview-callout"><div><h2>Abonnement</h2><p>'+e(s?billingLabel(s.billing_status):'Status kunne ikke hentes')+(s?.plan_name?' · '+e(s.plan_name):'')+'</p><small>'+ (o?.accessUntil?'Prøveadgang til '+e(date(new Date(o.accessUntil).toISOString())):'14 dage efter manuel godkendelse. Ingen betaling i piloten.')+'</small></div>'+companyTabButton('subscription','Se abonnement')+'</section>';
 }
 function companyPage(){
  const o=state.overview;
- const access=o?.active?'Aktiv prøveadgang':state.listing?.approved?'Adgang ikke aktiv':state.listing?'Afventer godkendelse':'Opret din virksomhedsprofil';
- return '<div class="content pilot-content"><div class="section-heading"><small>VIRKSOMHEDSPORTAL · PILOT</small><h1>Hej '+e(state.profile.display_name)+'!</h1><p>Her er dine faktiske data fra pilotdatabasen.</p></div>'+statusText(state)+
+ const tab=Object.hasOwn(COMPANY_TABS,state.companyTab)?state.companyTab:'overview';
+ const content=({overview:companyOverview,inquiries:()=>companyLeads('inquiries'),jobs:()=>companyLeads('jobs'),tenders:companyTenders,profile:listingForm,subscription:subscriptionView})[tab]();
+ return '<div class="content pilot-content company-workspace"><div class="company-header"><div class="section-heading"><small>VIRKSOMHEDSPORTAL · PILOT</small><h1>Hej '+e(state.profile.display_name)+'!</h1><p>'+e(state.listing?.company_name||'Din virksomhed')+(state.listing?.city?' · '+e(state.listing.city):'')+'</p></div><div class="company-header-actions"><span class="pill">'+e(companyAccess())+'</span><button class="button button-outline" data-refresh type="button">Opdater</button><button class="button button-outline" data-signout type="button">Log ud</button></div></div>'+statusText(state)+
  (state.targetId?'<div class="notice">Direkte tilbudsforespørgsler kræver en privatkundekonto. Log ud for at skifte konto, eller fortsæt som virksomhed.</div>':'')+
- '<div class="metrics pilot-metrics"><article class="card metric"><small>Åbne direkte henvendelser</small><strong>'+fullNumber(state.inquiryCount)+'</strong></article><article class="card metric"><small>Relevante åbne opgaver</small><strong>'+fullNumber(o?.relevantJobs??0)+'</strong></article><article class="card metric"><small>Adgang</small><strong class="pilot-access">'+e(access)+'</strong><small>'+ (o?.accessUntil?e(date(new Date(o.accessUntil).toISOString())):'Ingen aktiv periode')+'</small></article></div>'+
- '<section class="card"><h2>Prøveperiode</h2><p>14 dage efter manuel godkendelse. Ingen kortoplysninger og ingen betaling i pilotprojektet.</p><small>Profilvisninger og anmeldelser er endnu ikke målt. Direkte henvendelser viser åbne forespørgsler fra privatkunder.</small></section>'+
- companyInquiries()+listingForm()+
- '<div class="row"><h2>Relevante kundeopgaver</h2><button class="button button-outline" data-refresh type="button">Opdater</button></div>'+
- (state.jobs.length?state.jobs.map(j=>{
-  const c=state.contacts.get(j.id),tel=c&&safeTel(c.phone),mail=c&&safeMail(c.email);
-  return '<article class="card"><span class="opportunity-label">Åben prøveopgave</span><h3>'+e(j.title)+'</h3><p>'+e(formatBranch(j.industry))+' · '+e(j.city)+'</p><p class="pilot-description">'+e(j.description)+'</p><small>'+e(date(j.created_at))+'</small>'+
-   (c?'<div class="notice"><strong>Kontaktoplysninger</strong><p>'+ (tel?'<a href="'+e(tel)+'">'+e(c.phone)+'</a>':'Telefon ikke tilgængelig')+'</p>'+(mail?'<p><a href="'+e(mail)+'">'+e(c.email)+'</a></p>':'')+'<small>Kontakt kun om denne opgave. Brug ikke oplysningerne til andre formål.</small></div>':'<button type="button" class="button button-outline" data-contact="'+e(j.id)+'">Vis kontakt</button>')+'</article>';
- }).join(''):empty(o?.active?'Ingen åbne prøveopgaver matcher din branche endnu.':'Du får adgang til opgaver, når din virksomhedsprofil er godkendt og din prøveperiode er aktiv.'))+
- '<h2>Offentlige udbud · TED</h2><p>Viser kun gennemgåede, åbne udbud i din branche. Offentlige kilder er endnu ikke frigivet i piloten.</p>'+
- (state.tenders.length?state.tenders.map(t=>{const url=safeTed(t.source_url);return '<article class="card"><span class="opportunity-label">Gennemgået TED-udbud</span><h3>'+e(t.title)+'</h3><p>'+e(t.authority)+' · '+e(t.geography)+'</p><p class="pilot-description">'+e(t.description)+'</p><small>Frist: '+e(date(t.deadline))+'</small>'+(url?'<a class="button button-outline" href="'+e(url)+'" target="_blank" rel="noopener noreferrer">Se originalt udbud på TED</a>':'')+'</article>'}).join(''):empty(o?.active?'Ingen gennemgåede åbne udbud i din branche endnu.':'Udbud kræver en godkendt aktiv virksomhedsprofil.'))+
- accountFooter()+'</div>';
+ '<nav class="company-nav" aria-label="Virksomhedskontrolpanel">'+Object.entries(COMPANY_TABS).map(([id,label])=>'<button type="button" class="company-nav-item" data-company-tab="'+id+'" '+(tab===id?'aria-current="page"':'')+'>'+e(label)+'</button>').join('')+'</nav>'+
+ '<div class="metrics pilot-metrics"><article class="card metric"><small>Åbne direkte henvendelser</small><strong>'+fullNumber(state.inquiryCount)+'</strong></article><article class="card metric"><small>Relevante åbne opgaver</small><strong>'+fullNumber(o?.relevantJobs??0)+'</strong></article><article class="card metric"><small>Adgang</small><strong class="pilot-access">'+e(companyAccess())+'</strong><small>'+ (o?.accessUntil?e(date(new Date(o.accessUntil).toISOString())):'Ingen aktiv periode')+'</small></article></div>'+
+ content+'<div class="company-footer"><small>'+e(state.user?.email||'')+'</small></div></div>';
 }
 function render(){
  main.innerHTML= !state.user?authPage():!state.profile?onboarding():state.profile.account_type==='company'?companyPage():clientPage();
@@ -141,10 +190,13 @@ function updateStatus(){
  const el=document.getElementById('pilot-status');if(el)el.textContent=state.error||state.notice||'';
 }
 async function refresh(){
- state.contacts.clear();state.inquiryContacts.clear();state.jobs=[];state.tenders=[];state.inquiries=[];state.inquiryCount=0;state.deleteId=null;state.deleteInquiryId=null;state.overview=null;state.review=null;
+ state.contacts.clear();state.inquiryContacts.clear();state.jobs=[];state.tenders=[];state.inquiries=[];state.inquiryCount=0;state.deleteId=null;state.deleteInquiryId=null;state.overview=null;state.review=null;state.leadStages=null;state.subscription=null;
  if(state.profile?.account_type==='company'){
-  const [listing,overview,jobs,tenders,inquiries,inquiryCount,review]=await Promise.all([client.getCompany(),client.dashboard(),client.relevantJobs(),client.tenders(),client.companyInquiries(),client.inquiryCount(),client.listingReview()]);
-  state.listing=listing;state.overview=overview?normalizeCompanyDashboard([overview]):null;state.jobs=jobs;state.tenders=tenders;state.inquiries=inquiries;state.inquiryCount=inquiryCount;state.review=review;
+  const ticket=renderEpoch;
+  const [listing,overview,jobs,tenders,inquiries,inquiryCount,review,stages,subscription]=await Promise.all([client.getCompany(),client.dashboard(),client.relevantJobs(),client.tenders(),client.companyInquiries(),client.inquiryCount(),client.listingReview(),client.companyLeadStages().catch(err=>{if(err.code==='AUTH')throw err;return null}),client.companySubscription().catch(err=>{if(err.code==='AUTH')throw err;return null})]);
+  if(ticket!==renderEpoch)throw new PilotError('Sessionen er ændret. Log ind igen.','AUTH');
+  state.listing=listing;state.overview=overview?normalizeCompanyDashboard([overview]):null;state.review=review;state.subscription=subscription;
+  if(state.overview?.active){state.jobs=jobs;state.tenders=tenders;state.inquiries=inquiries;state.inquiryCount=inquiryCount;state.leadStages=stages}
  }else if(state.profile?.account_type==='person'){
   const [jobs,inquiries]=await Promise.all([client.myJobs(),client.myInquiries()]);state.jobs=jobs;state.inquiries=inquiries;
   await reloadTarget();
@@ -157,10 +209,24 @@ async function reloadTarget(){
  catch{if(ticket===renderEpoch&&id===state.targetId)state.targetStatus='error'}
 
 }
+function sessionUsable(){
+ if(operatorTransferred||!state.user)return true;
+ const now=Date.now(),expiry=client.sessionExpiresAt();
+ if(!expiry||expiry<=now){void client.signOut();reset();message('Din session er udløbet. Log ind igen.',true);render();return false}
+ if(state.profile?.account_type==='company'){
+  if(state.overview?.active&&state.overview.accessUntil<=now){
+   state.overview={...state.overview,active:false,relevantJobs:0};state.jobs=[];state.tenders=[];state.inquiries=[];state.inquiryCount=0;state.leadStages=null;
+   state.contacts.clear();state.inquiryContacts.clear();message('Prøveadgangen er udløbet. Opdatér status.');render();return false;
+  }else if(state.contactExpiresAt&&state.contactExpiresAt<=now&&(state.contacts.size||state.inquiryContacts.size)){
+   state.contacts.clear();state.inquiryContacts.clear();state.contactExpiresAt=0;render();
+  }
+ }
+ return true;
+}
 function message(text,error=false){state.error=error?text:'';state.notice=error?'':text}
 function formData(form){return Object.fromEntries(new FormData(form))}
 async function run(action,{rerender=true}={}){
- if(state.busy)return;state.busy=true;message('Arbejder…');updateStatus();const ticket=renderEpoch;
+ if(state.busy||!sessionUsable())return;state.busy=true;message('Arbejder…');updateStatus();const ticket=renderEpoch;
  const controls=[...main.querySelectorAll('button,input,textarea,select')];
  // Form values have already been collected. Disable interactions to avoid double submits.
  controls.forEach(x=>x.disabled=true);
@@ -173,13 +239,14 @@ async function run(action,{rerender=true}={}){
 }
 main.addEventListener('input',ev=>{
  const form=ev.target.closest('form');if(!form)return;
+ if(form.id==='company-form'){const d=formData(form);d.public_contact_consent=d.public_contact_consent==='on';state.companyDraft=d;return}
  if(form.id==='publish-form'||form.id==='inquiry-form'){
   const d=formData(form);d.consent=d.consent==='on';
   if(form.id==='publish-form')state.jobDraft=d;else state.inquiryDraft=d;
  }
 });
 main.addEventListener('submit',ev=>{
- ev.preventDefault();const form=ev.target;if(!(form instanceof HTMLFormElement)||state.busy)return;
+ ev.preventDefault();const form=ev.target;if(!(form instanceof HTMLFormElement)||state.busy||!sessionUsable())return;
  const d=formData(form);
  if(form.id==='auth-form'){
   const mode=state.mode;
@@ -222,17 +289,40 @@ main.addEventListener('submit',ev=>{
    clearTarget();await refresh();message('Forespørgslen er gemt og kan ses af den valgte virksomhed i piloten.');
   });return
  }
+ if(form.dataset.companyFilter&&state.profile?.account_type==='company'){
+  const tab=form.dataset.companyFilter;if(tab!==state.companyTab||!Object.hasOwn(state.companyFilters,tab))return;
+  const q=String(d.search||'').trim().slice(0,160);
+  state.companyFilters[tab]={search:q,...(tab==='tenders'?{}:{stage:d.stage==='all'||Object.hasOwn(LEAD_STAGES,d.stage)?d.stage:'all'})};
+  state.contacts.clear();state.inquiryContacts.clear();render();return;
+ }
+ if(form.dataset.leadStage&&state.profile?.account_type==='company'){
+  const kind=form.dataset.leadStage,id=form.dataset.sourceId,rows=kind==='job'?state.jobs:kind==='inquiry'?state.inquiries:[];
+  if(!state.overview?.active||!state.leadStages||!rows.some(r=>r.id===id)||!Object.hasOwn(LEAD_STAGES,d.stage))return;
+  void run(async()=>{
+   await client.setLeadStage(kind,id,d.stage);await refresh();message('Arbejdsstatus er gemt.');
+  });return;
+ }
  if(form.id==='company-form'){
   d.public_contact_consent=d.public_contact_consent==='on';
   // Preserve form on validation/network error instead of losing entered data.
-  void run(async()=>{state.listing=await client.saveCompany(d);if(!state.listing)throw new Error('No listing');await refresh();message('Virksomhedsprofilen er gemt.');render();},{rerender:false});return
+  void run(async()=>{state.listing=await client.saveCompany(d);if(!state.listing)throw new Error('No listing');state.companyDraft=null;await refresh();message('Virksomhedsprofilen er gemt.');render();},{rerender:false});return
  }
 });
 main.addEventListener('click',ev=>{
- const btn=ev.target.closest('button');if(!btn||state.busy)return;
+ const btn=ev.target.closest('button');if(!btn||state.busy||!sessionUsable())return;
  if(btn.dataset.mode){state.mode=btn.dataset.mode;message('');render();return}
- if('signout' in btn.dataset){void run(async()=>{const ok=await client.signOut();reset();message(ok?'Du er logget ud.':'Du er logget ud på denne side. Serverens logout kunne ikke bekræftes.');render()});return}
- if('refresh' in btn.dataset){void run(async()=>{await refresh();message('Opdateret.');});return}
+ if('signout' in btn.dataset){const close=client.signOut();reset();message('Du er logget ud.');render();const ticket=renderEpoch;void close.then(ok=>{if(!ok&&ticket===renderEpoch&&!state.user){message('Du er logget ud på denne side. Serverens logout kunne ikke bekræftes.');updateStatus()}});return}
+ if(btn.dataset.companyTab&&state.profile?.account_type==='company'){
+  const tab=btn.dataset.companyTab;if(!Object.hasOwn(COMPANY_TABS,tab)||tab===state.companyTab)return;
+  state.companyTab=tab;state.contacts.clear();state.inquiryContacts.clear();render();
+  void run(async()=>{await refresh();message('')});return;
+ }
+ if(btn.dataset.resetCompanyFilter&&state.profile?.account_type==='company'){
+  const tab=btn.dataset.resetCompanyFilter;if(tab!==state.companyTab||!Object.hasOwn(state.companyFilters,tab))return;
+  state.companyFilters[tab]={search:'',...(tab==='tenders'?{}:{stage:'all'})};state.contacts.clear();state.inquiryContacts.clear();render();return;
+ }
+ if(btn.dataset.hideCompanyContact){(btn.dataset.hideCompanyContact==='inquiry'?state.inquiryContacts:state.contacts).delete(btn.dataset.sourceId);render();return}
+ if('refresh' in btn.dataset){if(state.profile?.account_type==='company'){state.contacts.clear();state.inquiryContacts.clear();render()}void run(async()=>{await refresh();message('Opdateret.');});return}
  if(btn.dataset.close){void run(async()=>{if(!await client.closeJob(btn.dataset.close))throw new Error('Close failed');await refresh();message('Opgaven er lukket; kontakt vises ikke længere for virksomheder.');});return}
  if(btn.dataset.deleteRequest){state.deleteId=btn.dataset.deleteRequest;render();return}
  if('deleteCancel' in btn.dataset){state.deleteId=null;render();return}
@@ -243,14 +333,17 @@ main.addEventListener('click',ev=>{
  if(btn.dataset.requestDeleteInquiry){state.deleteInquiryId=btn.dataset.requestDeleteInquiry;render();return}
  if('cancelDeleteInquiry' in btn.dataset){state.deleteInquiryId=null;render();return}
  if(btn.dataset.confirmDeleteInquiry){void run(async()=>{if(!await client.deleteClosedInquiry(btn.dataset.confirmDeleteInquiry))throw new Error('Deletion failed');await refresh();message('Forespørgslen og kontaktoplysninger er fjernet.');});return}
- if(btn.dataset.inquiryContact){void run(async()=>{const val=await client.inquiryContact(btn.dataset.inquiryContact);if(!val){await refresh();message('Kontaktoplysninger er ikke længere tilgængelige.');return}state.inquiryContacts.set(btn.dataset.inquiryContact,val);message('Kontaktoplysninger hentet.');});return}
- if(btn.dataset.withdraw){void run(async()=>{await client.withdrawCompany(btn.dataset.withdraw);await refresh();message('Kontaktaccept fjernet, og profilen er skjult.');});return}
- if(btn.dataset.contact){void run(async()=>{const val=await client.contact(btn.dataset.contact);if(!val){await refresh();message('Kontaktoplysninger er ikke længere tilgængelige.');return}state.contacts.set(btn.dataset.contact,val);message('Kontaktoplysninger hentet.');});}
+ if(btn.dataset.inquiryContact){void run(async()=>{const val=await client.inquiryContact(btn.dataset.inquiryContact);if(!val){await refresh();message('Kontaktoplysninger er ikke længere tilgængelige.');return}state.inquiryContacts.set(btn.dataset.inquiryContact,val);state.contactExpiresAt=Date.now()+120000;message('Kontaktoplysninger hentet.');});return}
+ if(btn.dataset.withdraw){void run(async()=>{await client.withdrawCompany(btn.dataset.withdraw);state.companyDraft=null;await refresh();message('Kontaktaccept fjernet, og profilen er skjult.');});return}
+ if(btn.dataset.contact){void run(async()=>{const val=await client.contact(btn.dataset.contact);if(!val){await refresh();message('Kontaktoplysninger er ikke længere tilgængelige.');return}state.contacts.set(btn.dataset.contact,val);state.contactExpiresAt=Date.now()+120000;message('Kontaktoplysninger hentet.');});}
 });
 // Never retain authenticated content in the browser's back/forward cache or capture
 // a URL fragment containing auth callback tokens. Use password login again.
 if(/(?:access_token|refresh_token|error_description|code)=/i.test(location.hash)){history.replaceState(null,'',location.pathname);message('Vend tilbage til login efter mailbekræftelse.')}
 document.querySelector('.skip')?.addEventListener('click',ev=>{ev.preventDefault();main.focus();main.scrollIntoView()});
+window.setInterval(sessionUsable,5000);
+window.addEventListener('focus',sessionUsable);
+document.addEventListener('visibilitychange',sessionUsable);
 window.addEventListener('pagehide',()=>{if(!operatorTransferred){client.clear();reset();render()}});
 window.addEventListener('pageshow',ev=>{if(ev.persisted&&!operatorTransferred){client.clear();reset();render()}});
 render();

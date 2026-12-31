@@ -7,7 +7,7 @@ const origin='https://vnsjcvjmrjzgyxnwauxk.supabase.co';
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||chromium.executablePath(),headless:true,args:['--no-sandbox']});
 const customer='10000000-0000-4000-8000-000000000001', firm='10000000-0000-4000-8000-000000000002', listingId='20000000-0000-4000-8000-000000000001';
 const tokens={[customer]:'test-only-customer-token-1234567',[firm]:'test-only-company-token-1234567'};
-const users=new Map(),jobs=new Map(),inquiries=new Map();let listing=null,approved=false,contactReads=0,inquiryReads=0,inquiryRetryOnce=true;const calls=[];
+const users=new Map(),jobs=new Map(),inquiries=new Map(),stages=new Map();let listing=null,approved=false,contactReads=0,inquiryReads=0,inquiryRetryOnce=true;const calls=[];
 await mkdir('kr-screens',{recursive:true});
 try{
  const context=await browser.newContext({viewport:{width:390,height:900},deviceScaleFactor:1});
@@ -58,6 +58,18 @@ try{
   if(path.endsWith('/kr_pilot_account_route_v1'))return reply('account');
   if(path.endsWith('/kr_is_operator_v1'))return reply(false);
   if(path.endsWith('/kr_my_listing_review_v1'))return reply(uid===firm&&listing?[{review_status:approved?'active':'pending',reason_code:approved?'verified':null,reviewed_at:null}]:[]);
+  if(path.endsWith('/kr_company_subscription_v1')){
+   assert.equal(uid,firm);assert.deepEqual(body,{});
+   return reply([{billing_status:approved?'trial':'not_paying',plan_code:null,plan_name:null,monthly_amount_ore:null,paid_until:null,processor_connected:false,customer_mode:false,launch_price_ore:29900}]);
+  }
+  if(path.endsWith('/kr_company_lead_stages_v1')){
+   assert.equal(uid,firm);return reply(approved?[...stages.values()].filter(r=>r.kind==='job'?jobs.get(r.source_id)?.status==='published':inquiries.get(r.source_id)?.status==='open'):[]);
+  }
+  if(path.endsWith('/kr_company_set_lead_stage_v1')){
+   assert.equal(uid,firm);assert.equal(approved,true);const {p_kind:kind,p_source_id:source_id,p_stage:stage}=body;
+   assert.ok(kind==='job'?jobs.get(source_id)?.status==='published':kind==='inquiry'&&inquiries.get(source_id)?.status==='open');
+   const key=kind+':'+source_id; if(stage==='new')stages.delete(key);else stages.set(key,{kind,source_id,stage,updated_at:'2026-12-29T10:00:00Z'});return reply(stage);
+  }
   if(path.endsWith('/kr_company_dashboard_v1'))return reply(uid===firm?[{listing_id:listing?.id??null,company_name:listing?.company_name??null,approved,active:approved,access_until:approved?'2099-12-01T00:00:00Z':null,relevant_jobs:approved?[...jobs.values()].filter(j=>j.status==='published').length:0}]:[]);
   if(path.endsWith('/kr_relevant_jobs_v1'))return reply(uid===firm&&approved?[...jobs.values()].filter(j=>j.status==='published'):[]);
   if(path.endsWith('/kr_relevant_tenders_v1'))return reply(uid===firm&&approved?[{id:'40000000-0000-4000-8000-000000000001',title:'Fiktivt godkendt testudbud',description:'En fiktiv TED-test',authority:'Fiktiv myndighed',geography:'Danmark',deadline:'2099-12-01T00:00:00Z',source_url:'https://ted.europa.eu/en/notice/-/detail/000000-2026'}]:[]);
@@ -79,6 +91,11 @@ try{
   await page.getByRole('button',{name:'Opret profil'}).click();
   await page.getByRole('heading',{name:'Hej '+name+'!'}).waitFor();
  }
+ const companyTab=async tab=>{
+  await page.locator('.company-nav [data-company-tab='+tab+']').click();
+  await page.locator('.company-nav [data-company-tab='+tab+'][aria-current=page]').waitFor();
+  await page.waitForFunction(()=>!document.querySelector('.company-nav button:disabled'));
+ };
  const overflow=async()=>assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'horizontal overflow');
  await page.goto(base+'pilot.html');await login('kunde@example.invalid');await profile('person','Fiktiv kunde');
  await page.locator('#publish-form [name=title]').fill('Fiktiv terrassetest');
@@ -92,17 +109,40 @@ try{
  assert.equal(jobs.size,1);assert.equal(contactReads,0);
  await page.getByRole('button',{name:'Log ud'}).click();
  await login('firma@example.invalid');await profile('company','Fiktiv virksomhed');
- await page.getByRole('heading',{name:'Virksomhedsprofil'}).waitFor();
+ await companyTab('profile');await page.getByRole('heading',{name:'Virksomhedsprofil'}).waitFor();
  const values={company_name:'Fiktiv virksomhed',cvr:'00000000',work_type:'Tømrerarbejde',description:'Fiktiv profil',city:'Testby',postal_code:'7500',hourly_price_dkk_incl_vat:'475',phone:'11111111',contact_email:'test@example.invalid'};
  for(const [k,v] of Object.entries(values))await page.locator('#company-form [name='+k+']').fill(v);
  await page.locator('#company-form [name=public_contact_consent]').check();
+ // Unsaved profile edits survive tab navigation, without persistent browser storage.
+ await companyTab('overview');await companyTab('profile');
+ assert.equal(await page.locator('#company-form [name=company_name]').inputValue(),values.company_name);
+ assert.equal(await page.locator('#company-form [name=public_contact_consent]').isChecked(),true);
  await page.getByRole('button',{name:'Gem virksomhedsprofil'}).click();
  await page.getByText('Virksomhedsprofilen er gemt.',{exact:true}).waitFor();
  assert.equal(listing.company_name,'Fiktiv virksomhed');assert.equal(await page.getByRole('button',{name:'Vis kontakt'}).count(),0);
- approved=true;await page.getByRole('button',{name:'Opdater'}).click();
- await page.getByRole('heading',{name:'Fiktiv terrassetest'}).waitFor();await page.getByRole('heading',{name:'Fiktivt godkendt testudbud'}).waitFor();assert.equal(contactReads,0);
+ approved=true;await page.getByRole('button',{name:'Opdater'}).click();await page.getByText('Opdateret.',{exact:true}).waitFor();
+ await companyTab('subscription');await page.getByText('Intet betalt abonnement').waitFor();
+ await page.getByText('Betalingsløsning ikke tilkoblet').waitFor();assert.match(await page.locator('.company-launch strong').innerText(),/299/);
+ assert.equal(await page.getByRole('button',{name:'Betal nu'}).count(),0);
+ await companyTab('tenders');await page.getByRole('heading',{name:'Fiktivt godkendt testudbud'}).waitFor();
+ await page.locator('[data-company-filter=tenders] [name=search]').fill('ingen match');
+ await page.getByRole('button',{name:'Søg',exact:true}).click();await page.getByText('Ingen udbud matcher din søgning.').waitFor();
+ await page.getByRole('button',{name:'Nulstil',exact:true}).click();
+ await page.getByRole('heading',{name:'Fiktivt godkendt testudbud'}).waitFor();
+ await companyTab('jobs');await page.getByRole('heading',{name:'Fiktiv terrassetest'}).waitFor();assert.equal(contactReads,0);
+ await page.locator('[data-lead-stage=job] [name=stage]').selectOption('contacted');
+ await page.getByRole('button',{name:'Gem status'}).click();await page.getByText('Arbejdsstatus er gemt.',{exact:true}).waitFor();
+ assert.equal(await page.locator('.company-lead .lead-stage').innerText(),'Kontaktet');assert.equal(contactReads,0);
+ await page.locator('[data-company-filter=jobs] [name=stage]').selectOption('new');
+ await page.getByRole('button',{name:'Søg',exact:true}).click();await page.getByText('Ingen resultater matcher din søgning.').waitFor();
+ await page.getByRole('button',{name:'Nulstil',exact:true}).click();await page.getByRole('heading',{name:'Fiktiv terrassetest'}).waitFor();
  await page.getByRole('button',{name:'Vis kontakt'}).click();await page.getByText('Kontaktoplysninger',{exact:true}).waitFor();assert.equal(contactReads,1);
  await overflow();await page.screenshot({path:'kr-screens/390-pilot-company.png',fullPage:true});
+ await page.getByRole('button',{name:'Skjul kontakt'}).click();assert.equal(await page.getByText('Kontaktoplysninger',{exact:true}).count(),0);
+ await companyTab('overview');await page.getByRole('heading',{name:'Din opfølgning'}).waitFor();
+ await overflow();await page.screenshot({path:'kr-screens/390-company-workspace.png',fullPage:true});
+ for(const width of [320,768,1440]){await page.setViewportSize({width,height:900});await overflow()}
+ await page.setViewportSize({width:390,height:900});
  // Direct link works before login and preserves the exact recipient across login.
  await page.getByRole('button',{name:'Log ud'}).click();
  await page.goto(base+'?catalog=pilot#find-virksomhed');
@@ -125,9 +165,13 @@ try{
  assert.equal(inquiries.size,1);assert.equal(new URL(page.url()).searchParams.get('firm'),null);
  await overflow();await page.screenshot({path:'kr-screens/390-pilot-direct-customer.png',fullPage:true});
  await page.getByRole('button',{name:'Log ud'}).click();await login('firma@example.invalid');
- await page.getByRole('heading',{name:'Fiktiv direkte forespørgsel'}).waitFor();
+ await companyTab('jobs');assert.equal(await page.locator('.company-lead .lead-stage').innerText(),'Kontaktet','stage survives login');
+ await companyTab('inquiries');await page.getByRole('heading',{name:'Fiktiv direkte forespørgsel'}).waitFor();
  assert.equal(await page.locator('.pilot-metrics article').first().locator('strong').innerText(),'1');assert.equal(inquiryReads,0);
  await page.getByRole('button',{name:'Vis kontakt til forespørgsel'}).click();await page.getByText('Kontakt til forespørgsel',{exact:true}).waitFor();assert.equal(inquiryReads,1);
+ await page.locator('[data-lead-stage=inquiry] [name=stage]').selectOption('quote_sent');
+ await page.getByRole('button',{name:'Gem status'}).click();await page.getByText('Arbejdsstatus er gemt.',{exact:true}).waitFor();
+ assert.equal(await page.locator('.company-lead .lead-stage').innerText(),'Tilbud sendt');assert.equal(await page.getByText('Kontakt til forespørgsel',{exact:true}).count(),0);
  await overflow();await page.screenshot({path:'kr-screens/390-pilot-direct-company.png',fullPage:true});
  // These are in-memory mock accounts, no real Auth or data calls; verify no storage.
  const storage=await page.evaluate(()=>({local:localStorage.length,session:sessionStorage.length,url:location.href}));assert.equal(storage.local,0);assert.equal(storage.session,0);assert.ok(!storage.url.includes('token'));
@@ -140,10 +184,10 @@ try{
  await page.getByRole('button',{name:'Bekræft sletning'}).click();await page.getByText('Du har endnu ingen direkte forespørgsler.').waitFor();assert.equal(inquiries.size,0);
  await page.getByRole('heading',{name:'Fiktiv terrassetest'}).waitFor();await page.getByRole('button',{name:'Luk opgaven'}).click();
  await page.getByText('Lukket',{exact:true}).waitFor();await page.getByRole('button',{name:'Slet lukket opgave'}).click();await page.getByRole('button',{name:'Fortryd'}).click();assert.equal(jobs.size,1);await page.getByRole('button',{name:'Slet lukket opgave'}).click();await page.getByRole('button',{name:'Bekræft sletning'}).click();await page.getByText('Du har endnu ingen prøveopgaver.').waitFor();assert.equal(jobs.size,0);await page.getByRole('button',{name:'Log ud'}).click();
- await login('firma@example.invalid');
+ await login('firma@example.invalid');await companyTab('jobs');
  await page.getByText('Ingen åbne prøveopgaver matcher din branche endnu.').waitFor();
  assert.equal(await page.getByRole('button',{name:'Vis kontakt'}).count(),0);
- await page.getByText('Ingen direkte kundehenvendelser endnu.').waitFor();assert.equal(await page.locator('.pilot-metrics article').first().locator('strong').innerText(),'0');
+ await companyTab('inquiries');await page.getByText('Ingen direkte kundehenvendelser endnu.').waitFor();assert.equal(await page.locator('.pilot-metrics article').first().locator('strong').innerText(),'0');
  await page.reload();await page.getByRole('heading',{name:'Log ind på KundeRadar'}).waitFor();
  for(const width of [320,768,1440]){await page.setViewportSize({width,height:900});await overflow()}
  assert.deepEqual(errors,[]);

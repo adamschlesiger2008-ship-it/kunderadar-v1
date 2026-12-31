@@ -129,3 +129,19 @@ Siden tømmer den lokale session ved 15 minutters inaktivitet eller
 tokenudløb og forsøger serverlogout. Et allerede udstedt token kan
 stadig være gyldigt indtil det udløber; dette er ikke en serverstyret
 inaktivitetsgrænse. Live rolle- og tilbageførselstest er bestået.
+
+## Virksomhedskontrolpanel (31. december 2026)
+Migration 014 tilføjer et separat virksomhedsarbejdsområde med overblik,
+henvendelser, relevante kundeopgaver, TED-udbud, egen profil og abonnement.
+Søgning og arbejdsstatus er begrænset til de op til 100 åbne poster pr. type
+i det godkendte pilotdashboard. Status kan være ny, kontaktet, tilbud sendt,
+opgave aftalt eller ikke relevant; dette er virksomhedens egen markering,
+ikke en besked, en kontrakt eller en målt indtægt. Ingen kontaktfelter kopieres
+til statustabellen. Andre virksomheder kan ikke se status, og når en opgave
+lukkes, adgang udløber eller CVR skifter, forsvinder den for den gamle identitet.
+Ved sletning slettes tilknyttede statusrækker med FK cascade.
+Abonnement viser egen nuværende CVR-identitets live betalingsstatus via
+serveren, aldrig testdata eller udbydernøgler. Den planlagte introduktionspris
+vises inkl. angivelse af ekskl. moms. Ingen køb, opsigelser, kort eller betalinger
+kan udføres. Prøveadgang og registreret betalingsperiode er adskilt;
+betalingsudbyderen er fortsat ikke tilkoblet. Ingen ændring af produktionen.

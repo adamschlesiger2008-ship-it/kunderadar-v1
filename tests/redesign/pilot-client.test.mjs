@@ -134,3 +134,25 @@ test('invitation client only sends code to fixed activation endpoint, hash to au
  assert.equal(calls.filter(c=>c.path.endsWith('/kr_operator_create_invite_v1'))[0].body.p_code_hash,hash);
  assert.ok(!JSON.stringify(calls.filter(c=>c.path.includes('/rest/v1'))).includes(code));
 });
+
+test('estimate API forwards only source, price, version and choice; scoped reads and auth required',async()=>{
+ const ver='30000000-0000-4000-8000-000000000001',qid='30000000-0000-4000-8000-000000000002';
+ const q={quote_id:qid,version:ver,kind:'job',source_id:jobId,company_name:'Fiktiv A',price_dkk:2500,note:'Test',interested:false,updated_at:'2026-12-29T10:00:00Z'};
+ const calls=[];const cli=createPilotClient({fetcher:async(url,params)=>{
+  const path=new URL(url).pathname;
+  if(path.endsWith('/token'))return response({access_token:token,expires_in:3600});
+  if(path.endsWith('/user'))return response({id,email:'test@example.invalid',email_confirmed_at:'2026-12-29T00:00:00Z'});
+  calls.push({path,body:JSON.parse(params.body),auth:params.headers.Authorization});
+  if(path.endsWith('/kr_company_quotes_v1')||path.endsWith('/kr_customer_quotes_v1'))return response([q]);
+  if(path.endsWith('/kr_company_save_quote_v1'))return response(ver);
+  return response(true);
+ }});
+ await assert.rejects(cli.customerQuotes(),/Log ind igen/);
+ await cli.signIn('test@example.invalid','synthetic-password');
+ assert.deepEqual(await cli.customerQuotes(),[q]);assert.deepEqual(await cli.companyQuotes(),[q]);
+ await cli.saveQuote('job',jobId,2500,'Test',null);
+ await cli.chooseQuote(q,true);await cli.withdrawQuote(q);
+ assert.deepEqual(calls.map(x=>x.body),[{},{},{p_kind:'job',p_source_id:jobId,p_price_dkk:2500,p_note:'Test',p_version:null},{p_quote_id:qid,p_version:ver,p_interested:true},{p_quote_id:qid,p_version:ver}]);
+ assert.ok(calls.every(x=>x.auth==='Bearer '+token));
+ await assert.rejects(cli.saveQuote('job',jobId,-1,''),/samlet pris/);assert.equal(calls.length,5);
+});

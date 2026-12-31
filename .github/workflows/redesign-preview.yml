@@ -40,6 +40,7 @@ jobs:
           node --check redesign/pilot-ui.mjs
           node --check redesign/company-model.mjs
           node --check redesign/invite-model.mjs
+          node --check redesign/quote-model.mjs
           node --check supabase/functions/kr-pilot-invite/handler.mjs
           node --check redesign/operator-ui.mjs
           node --check redesign/operator-model.mjs

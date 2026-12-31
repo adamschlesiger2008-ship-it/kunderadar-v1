@@ -157,3 +157,19 @@ bekræftede konti uden profil kan indløse koden efter login. Brug kun den
 lukkede pilot og lever koden direkte til den præcise e-mailadresse.
 Cloudflare Access, faktisk kontoaktivering og kontogendannelse skal
 verificeres før eksterne testvirksomheder. Se pilot-invitations.md.
+
+### Non-binding price proposals (016)
+
+A verified active company can save one current estimate (whole DKK, including
+VAT, optional 800-character scope note) per relevant published job or direct
+inquiry to its verified identity. The customer compares accessible estimates,
+ordered by price, and can indicate one preferred proposal per open source or
+clear it. An estimate revision resets interest and has an optimistic version
+check; withdrawal removes the estimate. The company sees its own proposal and
+interest only. Neither competitors nor unrelated customers can read them.
+Closing the source hides estimates and deletion cascades; revoked/expired or
+changed company identity hides estimates. Lists are capped at the latest 200
+visible proposals per account for this initial pilot. No binding acceptance,
+contract, payment, notification or money transfer is implemented. No real
+invitation or payment is activated. DB fixture is a rollback-only synthetic
+role test; browser tests use mocked API accounts.

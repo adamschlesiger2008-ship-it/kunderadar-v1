@@ -10,7 +10,7 @@ const manifest=[
  'index.html','find-hjaelper.html','konto.html','priser.html','reset-password.html','udbud.html',
  'styles.css','pricing.css','app.js','auth.js','auth-config.js','data.js','sync-auth.js','marketplace.js','data/opportunities.json',
  '_headers',
- 'redesign/index.html','redesign/pilot.html','redesign/operator.html','redesign/operator-model.mjs','redesign/billing-model.mjs','redesign/billing-ui.mjs','redesign/operator-ui.mjs','redesign/pilot-config.mjs','redesign/pilot-client.mjs','redesign/pilot-ui.mjs','redesign/design.css','redesign/app.mjs','redesign/model.mjs','redesign/dashboard-data.mjs','redesign/company-model.mjs','redesign/invite-model.mjs','redesign/assets/house-terrace.webp','redesign/assets/radar.png'
+ 'redesign/index.html','redesign/pilot.html','redesign/operator.html','redesign/operator-model.mjs','redesign/billing-model.mjs','redesign/billing-ui.mjs','redesign/operator-ui.mjs','redesign/pilot-config.mjs','redesign/pilot-client.mjs','redesign/pilot-ui.mjs','redesign/design.css','redesign/app.mjs','redesign/model.mjs','redesign/dashboard-data.mjs','redesign/company-model.mjs','redesign/invite-model.mjs','redesign/quote-model.mjs','redesign/assets/house-terrace.webp','redesign/assets/radar.png'
 ];
 // Verify all sources before touching build output. Never follow symlinks.
 for(const rel of manifest){const source=join(root,rel);const st=await lstat(source);if(!st.isFile()||st.isSymbolicLink())throw new Error('Invalid source: '+rel);await access(source);}

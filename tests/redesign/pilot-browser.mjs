@@ -1,5 +1,5 @@
 import {createRequire} from 'node:module';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 const {chromium}=createRequire(import.meta.url)('playwright');
@@ -9,7 +9,7 @@ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||c
 const customer='10000000-0000-4000-8000-000000000001', firm='10000000-0000-4000-8000-000000000002', listingId='20000000-0000-4000-8000-000000000001';
 const recovery='10000000-0000-4000-8000-000000000003',inviteCode='KR-'+'A'.repeat(48),recoveryCode='KR-'+'B'.repeat(48);
 const tokens={[recovery]:'test-only-existing-token-1234567',[customer]:'test-only-customer-token-1234567',[firm]:'test-only-company-token-1234567'};
-const users=new Map(),jobs=new Map(),inquiries=new Map(),stages=new Map();let activated=false,listing=null,approved=false,contactReads=0,inquiryReads=0,inquiryRetryOnce=true;const calls=[];
+const users=new Map(),jobs=new Map(),inquiries=new Map(),stages=new Map(),quotes=new Map();let activated=false,listing=null,approved=false,contactReads=0,inquiryReads=0,inquiryRetryOnce=true;const calls=[];
 await mkdir('kr-screens',{recursive:true});
 try{
  const context=await browser.newContext({viewport:{width:390,height:900},deviceScaleFactor:1});
@@ -73,6 +73,27 @@ try{
   if(path.endsWith('/kr_company_subscription_v1')){
    assert.ok(uid===firm||uid===recovery);assert.deepEqual(body,{});
    return reply([{billing_status:uid===firm&&approved?'trial':'not_paying',plan_code:null,plan_name:null,monthly_amount_ore:null,paid_until:null,processor_connected:false,customer_mode:false,launch_price_ore:29900}]);
+  }
+  if(path.endsWith('/kr_customer_quotes_v1')||path.endsWith('/kr_company_quotes_v1')){
+   assert.deepEqual(body,{});const customerRead=path.endsWith('/kr_customer_quotes_v1');
+   assert.ok(customerRead?uid===customer:uid===firm||uid===recovery);
+   return reply(approved&&(customerRead?uid===customer:uid===firm)?[...quotes.values()].filter(q=>q.kind==='job'?jobs.get(q.source_id)?.status==='published':inquiries.get(q.source_id)?.status==='open'):[]);
+  }
+  if(path.endsWith('/kr_company_save_quote_v1')){
+   assert.equal(uid,firm);assert.equal(approved,true);
+   const {p_kind:kind,p_source_id:source_id,p_price_dkk:price_dkk,p_note:note,p_version:version}=body;
+   assert.ok(kind==='job'?jobs.get(source_id)?.status==='published':kind==='inquiry'&&inquiries.get(source_id)?.status==='open');
+   const key=kind+':'+source_id,prev=quotes.get(key);assert.equal(version,prev?.version||null);
+   const q={quote_id:prev?.quote_id||randomUUID(),version:randomUUID(),kind,source_id,company_name:listing.company_name,price_dkk,note,interested:false,updated_at:'2026-12-29T10:00:00Z'};
+   quotes.set(key,q);return reply(q.version);
+  }
+  if(path.endsWith('/kr_customer_choose_quote_v1')){
+   assert.equal(uid,customer);const q=[...quotes.values()].find(x=>x.quote_id===body.p_quote_id&&x.version===body.p_version);
+   assert.ok(q);q.interested=body.p_interested;return reply(true);
+  }
+  if(path.endsWith('/kr_company_withdraw_quote_v1')){
+   assert.equal(uid,firm);const entry=[...quotes.entries()].find(([k,q])=>q.quote_id===body.p_quote_id&&q.version===body.p_version);
+   assert.ok(entry);quotes.delete(entry[0]);return reply(true);
   }
   if(path.endsWith('/kr_company_lead_stages_v1')){
    assert.ok(uid===firm||uid===recovery);return reply(uid===firm&&approved?[...stages.values()].filter(r=>r.kind==='job'?jobs.get(r.source_id)?.status==='published':inquiries.get(r.source_id)?.status==='open'):[]);
@@ -153,6 +174,12 @@ try{
  await page.locator('[data-lead-stage=job] [name=stage]').selectOption('contacted');
  await page.getByRole('button',{name:'Gem status'}).click();await page.getByText('Arbejdsstatus er gemt.',{exact:true}).waitFor();
  assert.equal(await page.locator('.company-lead .lead-stage').innerText(),'Kontaktet');assert.equal(contactReads,0);
+ await page.locator('[data-quote-form=job] [name=price]').fill('2500');
+ await page.locator('[data-quote-form=job] [name=note]').fill('Inklusive materialer');
+ await page.getByRole('button',{name:'Send prisforslag',exact:true}).click();
+ await page.getByText('Prisforslaget er gemt og sendt til kunden i piloten.',{exact:true}).waitFor();
+ assert.equal(quotes.size,1);assert.match(await page.locator('.quote-price').innerText(),/2.500 kr./);
+
  await page.locator('[data-company-filter=jobs] [name=stage]').selectOption('new');
  await page.getByRole('button',{name:'Søg',exact:true}).click();await page.getByText('Ingen resultater matcher din søgning.').waitFor();
  await page.getByRole('button',{name:'Nulstil',exact:true}).click();await page.getByRole('heading',{name:'Fiktiv terrassetest'}).waitFor();
@@ -192,11 +219,37 @@ try{
  await page.locator('[data-lead-stage=inquiry] [name=stage]').selectOption('quote_sent');
  await page.getByRole('button',{name:'Gem status'}).click();await page.getByText('Arbejdsstatus er gemt.',{exact:true}).waitFor();
  assert.equal(await page.locator('.company-lead .lead-stage').innerText(),'Tilbud sendt');assert.equal(await page.getByText('Kontakt til forespørgsel',{exact:true}).count(),0);
+ await page.locator('[data-quote-form=inquiry] [name=price]').fill('900');
+ await page.locator('[data-quote-form=inquiry] [name=note]').fill('Inklusive kørsel');
+ await page.getByRole('button',{name:'Send prisforslag',exact:true}).click();
+ await page.getByText('Prisforslaget er gemt og sendt til kunden i piloten.',{exact:true}).waitFor();
+ assert.equal(quotes.size,2);
+
  await overflow();await page.screenshot({path:'kr-screens/390-pilot-direct-company.png',fullPage:true});
  // These are in-memory mock accounts, no real Auth or data calls; verify no storage.
  const storage=await page.evaluate(()=>({local:localStorage.length,session:sessionStorage.length,url:location.href}));assert.equal(storage.local,0);assert.equal(storage.session,0);assert.ok(!storage.url.includes('token'));
  await page.getByRole('button',{name:'Log ud'}).click();await login('kunde@example.invalid');
  await page.getByRole('heading',{name:'Fiktiv direkte forespørgsel'}).waitFor();
+ const jobCard=page.locator('article.card').filter({has:page.getByRole('heading',{name:'Fiktiv terrassetest',exact:true})});
+ const inquiryCard=page.locator('article.card').filter({has:page.getByRole('heading',{name:'Fiktiv direkte forespørgsel',exact:true})});
+ await jobCard.getByText('2.500 kr.',{exact:true}).waitFor();await inquiryCard.getByText('900 kr.',{exact:true}).waitFor();
+ await jobCard.getByRole('button',{name:'Jeg er interesseret'}).click();await page.getByText('Interesse markeret. Ingen aftale er indgået.',{exact:true}).waitFor();
+ await jobCard.getByText('Du har markeret interesse').waitFor();
+ await overflow();await page.screenshot({path:'kr-screens/390-pilot-price-comparison.png',fullPage:true});
+ await page.getByRole('button',{name:'Log ud'}).click();await login('firma@example.invalid');await companyTab('jobs');
+ await page.getByText('Kunden er interesseret',{exact:true}).waitFor();
+ await page.locator('[data-quote-form=job] [name=price]').fill('2600');
+ await page.getByRole('button',{name:'Opdater prisforslag',exact:true}).click();
+ await page.getByText('Prisforslaget er gemt og sendt til kunden i piloten.',{exact:true}).waitFor();
+ assert.equal(await page.getByText('Kunden er interesseret',{exact:true}).count(),0);
+ await companyTab('inquiries');
+ await page.getByRole('button',{name:'Træk prisforslag tilbage',exact:true}).click();
+ await page.getByText('Prisforslaget er trukket tilbage.',{exact:true}).waitFor();
+ assert.equal(quotes.size,1);
+ await page.getByRole('button',{name:'Log ud'}).click();await login('kunde@example.invalid');
+ await jobCard.getByText('2.600 kr.',{exact:true}).waitFor();
+ await jobCard.getByRole('button',{name:'Jeg er interesseret'}).waitFor();
+ await inquiryCard.getByText('Ingen prisforslag endnu.',{exact:true}).waitFor();
  await page.getByRole('button',{name:'Luk forespørgslen'}).click();
  await page.getByRole('button',{name:'Slet lukket forespørgsel'}).click();
  await page.getByRole('button',{name:'Fortryd'}).click();assert.equal(inquiries.size,1);
@@ -222,6 +275,6 @@ try{
  await page.getByRole('button',{name:'Indløs invitation'}).click();await page.getByRole('heading',{name:'Hej Fiktiv eksisterende!'}).waitFor();
  assert.equal(users.get(recovery).account_type,'company');assert.equal(await page.locator('#invite-redeem-form').count(),0);
  assert.deepEqual(errors,[]);
- console.log('Pilot browser flows: verified login, separate profiles, atomic job, pending/approved firm, relevant jobs, direct profile deep link, inquiry idempotency, exact recipient count, contact on demand, close/delete, logout and no token storage. Mock API only.');
+ console.log('Pilot browser flows: verified login, separate profiles, atomic job, pending/approved firm, relevant jobs, direct profile deep link, inquiry idempotency, exact recipient count, contact on demand, price proposal, interest, revision, withdrawal, close/delete, logout and no token storage. Mock API only.');
  await context.close();
 }finally{await browser.close()}

@@ -354,3 +354,17 @@ strong {font-weight:680}
 .invite-secret input{font-family:ui-monospace,monospace;font-size:13px;width:100%;min-width:0}
 .invite-share-url{overflow-wrap:anywhere}
 @media(max-width:420px){.invite-row>div:first-child{flex-basis:100%}}
+
+/* Private, non-binding price proposals */
+.quote-panel{border:1px solid #dfe8ef;border-radius:14px;background:#f7fafc;padding:16px;margin:18px 0;display:grid;gap:12px;min-width:0}
+.quote-panel h4{margin:0;color:#15304a;font-size:1.04rem}
+.quote-panel p{margin:0;overflow-wrap:anywhere}
+.quote-panel .row{flex-wrap:wrap;gap:10px}
+.quote-option{background:#fff;border:1px solid #dce5eb;border-radius:10px;padding:13px;display:grid;gap:9px;min-width:0}
+.quote-option.quote-selected{border-color:#16845d;background:#f2fbf6}
+.quote-price{color:#0a6649;font-size:1.28rem;white-space:nowrap}
+.quote-company{overflow-wrap:anywhere;min-width:0}
+.quote-interest{color:#0a6649;font-weight:600}
+.quote-form{gap:10px}
+.quote-panel .button{white-space:normal;max-width:100%}
+@media(max-width:420px){.quote-panel{padding:10px}.quote-option{padding:10px}.quote-form .row .button{width:100%}}

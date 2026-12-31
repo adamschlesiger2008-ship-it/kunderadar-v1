@@ -1,3 +1,4 @@
+import {normalizeQuotes,validateQuote} from './quote-model.mjs';
 import {PILOT_URL,PILOT_KEY,PILOT_REDIRECT,PILOT_SIGNUP_ENABLED} from './pilot-config.mjs';
 import {BRANCHES,safeWebsite,safeReviewLink,validateDraft,fetchPublicListing,isListingId} from './model.mjs';
 import {normalizeBillingSettings,normalizeBillingSummary,normalizeBillingPlans,normalizeBillingRows,normalizeBillingHistory,validateTestBillingAction} from './billing-model.mjs';
@@ -221,6 +222,24 @@ export function createPilotClient({fetcher=globalThis.fetch,now=()=>Date.now()}=
  async function deleteClosedInquiry(id){if(!uuid.test(id))throw new PilotError('Ugyldig forespørgsel.');return (await rpc('kr_delete_closed_inquiry_v1',{p_inquiry_id:id}))===true}
  async function inquiryContact(id){if(!uuid.test(id))throw new PilotError('Ugyldig forespørgsel.');return one(await rpc('kr_inquiry_contact_v1',{p_inquiry_id:id}))}
  async function inquiryCount(){const n=await rpc('kr_company_inquiry_count_v1');if(typeof n!=='number'||!Number.isSafeInteger(n)||n<0)throw new PilotError('Uventet antal forespørgsler.');return n}
+ async function quoteRows(role){
+  const rows=await rpc(role==='company'?'kr_company_quotes_v1':'kr_customer_quotes_v1');
+  try{return normalizeQuotes(rows)}catch(err){throw new PilotError(err.message,'API')}
+ }
+ async function saveQuote(kind,id,price,note,version=null){
+  let d;try{d=validateQuote(kind,id,price,note,version)}catch(err){throw new PilotError(err.message,'VALIDATION')}
+  const result=await rpc('kr_company_save_quote_v1',{p_kind:kind,p_source_id:id,p_price_dkk:d.price,p_note:d.note,p_version:d.version});
+  if(!uuid.test(String(result)))throw new PilotError('Prisforslaget kunne ikke bekræftes. Opdatér før nyt forsøg.');
+  return result;
+ }
+ async function withdrawQuote(q){
+  if(!uuid.test(q?.quote_id)||!uuid.test(q?.version))throw new PilotError('Ugyldigt prisforslag.','VALIDATION');
+  if(await rpc('kr_company_withdraw_quote_v1',{p_quote_id:q.quote_id,p_version:q.version})!==true)throw new PilotError('Tilbagetrækningen kunne ikke bekræftes.');
+ }
+ async function chooseQuote(q,interested){
+  if(!uuid.test(q?.quote_id)||!uuid.test(q?.version)||typeof interested!=='boolean')throw new PilotError('Ugyldigt prisforslag.','VALIDATION');
+  if(await rpc('kr_customer_choose_quote_v1',{p_quote_id:q.quote_id,p_version:q.version,p_interested:interested})!==true)throw new PilotError('Interessen kunne ikke bekræftes.');
+ }
  async function companyLeadStages(){return normalizeLeadStages(await rpc('kr_company_lead_stages_v1'))}
  async function companySubscription(){const v=one(await rpc('kr_company_subscription_v1'));if(!v)throw new PilotError('Abonnementsstatus kunne ikke bekræftes.','API');return normalizeCompanySubscription(v)}
  async function setLeadStage(kind,id,stage){
@@ -255,7 +274,7 @@ export function createPilotClient({fetcher=globalThis.fetch,now=()=>Date.now()}=
   isOperator:async()=>(await rpc('kr_is_operator_v1'))===true,
   operatorQueue:async()=>normalizeQueue(await rpc('kr_operator_queue_v1')),operatorCounts:async()=>normalizeCounts(await rpc('kr_operator_counts_v1')),
   listingReview:async()=>one(await rpc('kr_my_listing_review_v1')),decideReview,
-  targetListing,createInquiry,closeInquiry,deleteClosedInquiry,inquiryContact,inquiryCount,companyLeadStages,companySubscription,setLeadStage,
+  targetListing,createInquiry,closeInquiry,deleteClosedInquiry,inquiryContact,inquiryCount,companyLeadStages,companySubscription,setLeadStage,customerQuotes:()=>quoteRows('customer'),companyQuotes:()=>quoteRows('company'),saveQuote,withdrawQuote,chooseQuote,
   myInquiries:async()=>array(await rpc('kr_my_inquiries_v1')),companyInquiries:async()=>array(await rpc('kr_company_inquiries_v1')),
   signIn,signUp,signOut,clear,getProfile,createProfile,getCompany,saveCompany,withdrawCompany,publishJob,closeJob,deleteClosedJob,contact,
   myJobs:async()=>array(await rpc('kr_my_jobs_v1')),relevantJobs:async()=>array(await rpc('kr_relevant_jobs_v1')),

@@ -24,6 +24,8 @@ const denied=[
  ['/rest/v1/rpc/kr_company_inquiry_count_v1','POST'],
  ['/rest/v1/rpc/kr_company_lead_stages_v1','POST'],
  ['/rest/v1/rpc/kr_company_subscription_v1','POST'],
+ ['/rest/v1/rpc/kr_company_quotes_v1','POST'],
+ ['/rest/v1/rpc/kr_customer_quotes_v1','POST'],
  ['/rest/v1/rpc/kr_billing_settings_v1','POST'],
  ['/rest/v1/rpc/kr_billing_summary_v1','POST','{"p_mode":"live"}'],
  ['/rest/v1/rpc/kr_billing_plans_v1','POST','{"p_mode":"live"}'],

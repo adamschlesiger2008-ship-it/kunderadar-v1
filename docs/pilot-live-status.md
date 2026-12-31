@@ -206,3 +206,26 @@ Pilotvirksomheder bevares nu ved genindlæsning; katalog/profil genkontrolleres
 ved retur til fanen. Ingen eksempeldata erstatter en fejlet pilotforespørgsel.
 [Release-checklisten](pilot-release-checklist.md) samler næste manuelle gate.
 Ingen faktiske invitationer, kontoer, betalinger eller kundepilot-lås ændret.
+
+### Samlet driftsoverblik — 31. december 2026
+
+Migration 018 tilføjer et skrivebeskyttet driftsoverblik på den eksisterende
+administrationsside. Det viser antal oprettede privatkundeprofiler, synlige
+virksomheder, åbne kundeopgaver, direkte henvendelser til aktive virksomheder,
+aktuelle prisforslag og tilgængelige samtaler. Opgaver og henvendelser uden et
+aktuelt prisforslag er markeret. Invitationsoversigtens to tællere dækker
+hele invitationshistorikken, ikke kun de 100 seneste poster i listen.
+De nye tal er et øjebliksbillede af pilotens faktiske poster, ikke estimeret
+efterspørgsel, indbetalinger eller en måling af om arbejdet er udført.
+
+Ny RPC `kr_operator_activity_v1` returnerer kun tidsstempel og optællinger.
+Den er en security-invoker wrapper for en privat, fast afgrænset funktion med
+samme operatør- og MFA-krav som økonomi. Ingen telefonnumre, e-mailadresser,
+personnavne, tilbudsbeløb, beskedtekster eller bruger-ID'er returneres.
+Godkendelse, tilbagekaldelse, udløb, lukning og sletning afspejles i tallene.
+Ved API-fejl vises en fejl i stedet for gamle tal eller eksempeldata.
+Fire hurtige navigationsknapper springer til økonomi, aktivitet, godkendelser
+og invitationer i samme dokument. Der er fortsat ingen kundemenu for admin.
+Migrationen er installeret på det isolerede pilotprojekt; den samlede
+10-virksomheds-fixture med de nye optællinger er kørt og rullet tilbage.
+Ingen ekstern invitation, betalingsaktivitet eller produktion ændret.

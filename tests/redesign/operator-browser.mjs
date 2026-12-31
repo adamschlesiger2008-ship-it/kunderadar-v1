@@ -8,7 +8,7 @@ const origin='https://vnsjcvjmrjzgyxnwauxk.supabase.co';
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||chromium.executablePath(),headless:true,args:['--no-sandbox']});
 const admin='10000000-0000-4000-8000-000000000088',ordinary='10000000-0000-4000-8000-000000000089';
 const item={id:'20000000-0000-4000-8000-000000000088',review_version:'30000000-0000-4000-8000-000000000088',company_name:'Fiktiv Tømrer',cvr:'00000000',industry:'Tømrer',work_type:'Montering',description:'En fiktiv virksomhed',city:'Testby',region:'Midtjylland',contact_email:'test@example.invalid',phone:'11111111',website:'',postal_code:'7500',hourly_price_dkk_incl_vat:475,public_contact_consent:true,approved:false,subscription_until:null,created_at:'2026-12-29T00:00:00Z',review_status:'pending',reason_code:null,reviewed_at:null};
-let enabled=true,queueReads=0,tokenCalls=0,profileReads=0,staleOnce=true,customerMode=false,simStatus='not_paying',simPlan=null,simReceived=0;const decisions=[],billingActions=[],inviteRows=[],inviteWrites=[];let inviteReads=0;
+let enabled=true,queueReads=0,tokenCalls=0,profileReads=0,staleOnce=true,customerMode=false,simStatus='not_paying',simPlan=null,simReceived=0;const decisions=[],billingActions=[],inviteRows=[],inviteWrites=[];let inviteReads=0,activityReads=0,activityFails=false;
 const billingPlans=[{code:'intro',name:'Introduktion',monthly_price_ore:29900,launch_available:true},{code:'basis',name:'Basis',monthly_price_ore:19900,launch_available:false},{code:'pro',name:'Pro',monthly_price_ore:39900,launch_available:false},{code:'business',name:'Business',monthly_price_ore:79900,launch_available:false}];
 let mfaRequired=false,verifiedFactor=false,pendingFactor=false;
 const factorId='32000000-0000-4000-8000-000000000088',challengeId='33000000-0000-4000-8000-000000000088',setupSecret='JBSWY3DPEHPK3PXP';
@@ -78,6 +78,7 @@ try{
   }
   if(path.endsWith('/kr_operator_queue_v1')){queueReads++;return reply([item])}
   if(path.endsWith('/kr_operator_counts_v1'))return reply([{review_status:item.review_status,total:1}]);
+  if(path.endsWith('/kr_operator_activity_v1')){activityReads++;assert.deepEqual(body,{});if(activityFails)return reply({},503);return reply([{snapshot_at:'2026-12-31T12:00:00Z',private_customers:4,visible_companies:item.approved?1:0,open_invites:inviteRows.filter(r=>r.invite_status==='pending').length,activated_invites:0,open_jobs:4,jobs_without_quotes:1,open_inquiries:2,inquiries_without_quotes:1,visible_quotes:8,visible_threads:5}])}
   if(path.endsWith('/kr_operator_decide_v1')){
    decisions.push(body);assert.equal(body.p_listing_id,item.id);assert.equal(body.p_review_version,item.review_version);
    if(body.p_action==='request_changes'){
@@ -101,7 +102,7 @@ try{
  const open=async()=>{await page.locator('.operator-profile summary').click();await page.locator('.operator-detail').waitFor()};
  const attest=async()=>{for(const n of ['cvr','contact','branch','confirm'])await page.locator('form[data-action=approve] [name='+n+']').check()};
  await page.goto(base+'operator.html');await login('firma@example.invalid');
- await page.getByText('Kontoen har ikke administratoradgang.',{exact:false}).waitFor();assert.equal(queueReads,0);
+ await page.getByText('Kontoen har ikke administratoradgang.',{exact:false}).waitFor();assert.equal(queueReads,0);assert.equal(activityReads,0);
  // The ordinary login must transfer the verified session, even on an inquiry URL.
  const commonLogin=async()=>{
   await page.goto(base+'pilot.html?firm='+item.id);
@@ -116,6 +117,14 @@ try{
  assert.equal(page.url(),base+'operator.html');assert.equal(await page.locator('#pilot-main').count(),0);
  assert.equal(await page.locator('.navigation, .footer-admin, a[href*="index.html"], a[href*="pilot.html"]').count(),0,'no customer navigation');
  assert.equal(await page.getByRole('button',{name:'Log ud'}).count(),1);
+ await page.getByRole('button',{name:'Aktivitet',exact:true}).click();assert.equal(await page.evaluate(()=>document.activeElement.id),'operator-activity');
+ assert.deepEqual(await page.locator('.activity-metrics .metric strong').allTextContents(),['4','0','4','2','8','5']);
+ assert.equal(await page.locator('.activity-metrics').getByText('1 uden prisforslag',{exact:true}).count(),2);
+ assert.equal(page.url(),base+'operator.html');
+ activityFails=true;await page.getByRole('button',{name:'Opdater',exact:true}).click();await page.getByText('Driftstal kunne ikke hentes.',{exact:false}).waitFor();assert.equal(await page.locator('.activity-metrics').count(),0);
+ activityFails=false;await page.getByRole('button',{name:'Opdater',exact:true}).click();await page.locator('.activity-metrics').waitFor();
+ await page.getByRole('button',{name:'Økonomi',exact:true}).click();assert.equal(await page.evaluate(()=>document.activeElement.id),'operator-billing');
+ await page.screenshot({path:'kr-screens/390-pilot-operator-activity.png',fullPage:true});
  assert.deepEqual(await page.evaluate(()=>({local:localStorage.length,session:sessionStorage.length})),{local:0,session:0});
 
  await page.getByRole('button',{name:'Administrér invitationer'}).click();await page.locator('#operator-invite-create').waitFor();
@@ -126,12 +135,12 @@ try{
  const invitationCode=await page.locator('#issued-invite-code').inputValue();
  assert.match(invitationCode,/^KR-[0-9A-F]{48}$/);assert.equal(inviteWrites[0].p_code_hash,createHash('sha256').update(invitationCode).digest('hex'));
  assert.ok(!JSON.stringify(inviteWrites).includes(invitationCode),'no raw code sent to create endpoint');
- assert.equal(inviteRows.length,1);assert.equal(page.url(),base+'operator.html');
+ assert.equal(inviteRows.length,1);await page.getByText('1 afventer · 0 aktiveret',{exact:true}).waitFor();assert.equal(page.url(),base+'operator.html');
  assert.deepEqual(await page.evaluate(()=>({local:localStorage.length,session:sessionStorage.length})),{local:0,session:0});
  await page.getByRole('button',{name:'Skjul koden'}).click();assert.equal(await page.locator('#issued-invite-code').count(),0);
  await page.getByRole('button',{name:'Tilbagekald',exact:true}).click();await page.getByRole('button',{name:'Fortryd',exact:true}).click();assert.equal(inviteRows[0].invite_status,'pending');
  await page.getByRole('button',{name:'Tilbagekald',exact:true}).click();await page.getByRole('button',{name:'Bekræft tilbagekaldelse'}).click();await page.getByText('Invitationen er tilbagekaldt.',{exact:true}).waitFor();
- assert.equal(inviteRows[0].invite_status,'revoked');await overflow();
+ assert.equal(inviteRows[0].invite_status,'revoked');await page.getByText('0 afventer · 0 aktiveret',{exact:true}).waitFor();await overflow();
  await page.screenshot({path:'kr-screens/390-pilot-invites.png',fullPage:true});
  await page.getByRole('button',{name:'Skjul invitationer'}).click();
  assert.equal(await page.locator('.pilot-metrics .metric').first().locator('strong').innerText(),'1');
@@ -173,22 +182,22 @@ try{
  await page.getByText('Beslutningen kunne ikke bekræftes.',{exact:false}).waitFor();
  await open();await attest();await page.getByRole('button',{name:'Godkend virksomhed'}).click();
  await page.getByText('Beslutning registreret: Godkendt · aktiv prøve.',{exact:true}).waitFor();
- assert.notEqual(decisions[1].p_review_version,decisions[2].p_review_version);assert.equal(item.review_status,'active');
+ assert.notEqual(decisions[1].p_review_version,decisions[2].p_review_version);assert.equal(item.review_status,'active');assert.equal(await page.locator('.activity-metrics .metric strong').nth(1).innerText(),'1');
  await open();await page.locator('form[data-action=revoke] [name=reason]').selectOption('verification_invalid');await page.locator('form[data-action=revoke] [name=confirm]').check();
- await page.getByRole('button',{name:'Træk godkendelse tilbage'}).click();await page.getByText('Beslutning registreret: Godkendelse trukket tilbage.',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Træk godkendelse tilbage'}).click();await page.getByText('Beslutning registreret: Godkendelse trukket tilbage.',{exact:true}).waitFor();assert.equal(await page.locator('.activity-metrics .metric strong').nth(1).innerText(),'0');
  for(const width of [320,768,1440]){await page.setViewportSize({width,height:900});await overflow()}
  const stored=await page.evaluate(()=>({local:localStorage.length,session:sessionStorage.length}));assert.deepEqual(stored,{local:0,session:0});
  // Logout and reload both remove the authenticated dashboard.
  await page.getByRole('button',{name:'Log ud'}).click();await page.getByRole('heading',{name:'Administratorlogin'}).waitFor();
- assert.equal(await page.locator('.billing-section').count(),0);
+ assert.equal(await page.locator('.billing-section').count(),0);assert.equal(await page.locator('.operator-activity').count(),0);
  await login('admin@example.invalid');await page.getByRole('heading',{name:'Administratoroverblik'}).waitFor();
- await page.reload();await page.getByRole('heading',{name:'Administratorlogin'}).waitFor();assert.equal(await page.locator('.billing-section').count(),0);
+ await page.reload();await page.getByRole('heading',{name:'Administratorlogin'}).waitFor();assert.equal(await page.locator('.billing-section').count(),0);assert.equal(await page.locator('.operator-activity').count(),0);
  await login('admin@example.invalid');await page.getByRole('heading',{name:'Administratoroverblik'}).waitFor();
  // The real dashboard must be hidden until the extra factor is verified.
  const beforeMfa=queueReads;
  await page.getByRole('button',{name:'Opsæt totrinsbekræftelse'}).click();
  await page.getByRole('heading',{name:'Opsæt totrinsbekræftelse'}).waitFor();
- assert.equal(await page.locator('.billing-section').count(),0);
+ assert.equal(await page.locator('.billing-section').count(),0);assert.equal(await page.locator('.operator-activity').count(),0);
  await page.getByText('Vis den private opsætningsnøgle').click();assert.equal(await page.locator('.mfa-key code').innerText(),setupSecret);
  await page.getByRole('button',{name:'Afbryd opsætning'}).click();
  await page.getByText('Opsætning afbrudt.').waitFor();assert.equal(pendingFactor,false);
@@ -200,11 +209,11 @@ try{
  await page.getByText('Totrinslogin aktiv',{exact:true}).waitFor();assert.equal(mfaRequired,true);assert.equal(await page.locator('.mfa-key').count(),0);
  await page.getByRole('button',{name:'Log ud'}).click();const afterEnrollment=queueReads;
  await login('admin@example.invalid');await page.getByRole('heading',{name:'Bekræft dit login med to trin'}).waitFor();
- assert.equal(queueReads,afterEnrollment);assert.equal(await page.locator('.billing-section').count(),0);
+ assert.equal(queueReads,afterEnrollment);assert.equal(await page.locator('.billing-section').count(),0);assert.equal(await page.locator('.operator-activity').count(),0);
  await page.locator('#operator-mfa [name=code]').fill('123456');await page.getByRole('button',{name:'Bekræft login'}).click();
  await page.getByRole('heading',{name:'Administratoroverblik'}).waitFor();assert.ok(queueReads>beforeMfa);
  await page.clock.install();await page.clock.fastForward(16*60*1000);
- await page.getByText('Du er automatisk logget ud efter 15 minutters inaktivitet.').waitFor();assert.equal(await page.locator('.billing-section').count(),0);
+ await page.getByText('Du er automatisk logget ud efter 15 minutters inaktivitet.').waitFor();assert.equal(await page.locator('.billing-section').count(),0);assert.equal(await page.locator('.operator-activity').count(),0);
  assert.deepEqual(await page.evaluate(()=>({local:localStorage.length,session:sessionStorage.length})),{local:0,session:0});
  await login('admin@example.invalid');await page.getByRole('heading',{name:'Bekræft dit login med to trin'}).waitFor();
  await page.locator('#operator-mfa [name=code]').fill('123456');await page.getByRole('button',{name:'Bekræft login'}).click();

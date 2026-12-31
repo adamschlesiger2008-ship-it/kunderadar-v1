@@ -77,6 +77,7 @@ jobs:
             -f db/pilot/015_company_invitations.sql \
             -f db/pilot/016_company_quotes.sql \
             -f db/pilot/017_internal_messages.sql \
+            -f db/pilot/018_operator_activity.sql \
             -f db/pilot/verify_live.sql \
             -f db/pilot/verify_inquiries.sql \
             -f db/pilot/verify_operator_review.sql \

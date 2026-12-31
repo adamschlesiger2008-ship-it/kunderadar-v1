@@ -34,6 +34,7 @@ do $$declare n integer;inv uuid;begin
    raise exception 'invitation creation: %',n;end if;
  end loop;
  if (select count(*) from public.kr_operator_invites_v1() where invite_status='pending')<>10 then raise exception 'pending invite count';end if;
+ if not exists(select 1 from public.kr_operator_activity_v1() where snapshot_at is not null and open_invites=10 and activated_invites=0 and visible_companies=0 and private_customers=0 and open_jobs=0 and open_inquiries=0 and visible_quotes=0 and visible_threads=0) then raise exception 'initial activity counts';end if;
 end$$;
 
 do $$declare n integer;uid uuid;lid uuid;branches text[]:=array['Tømrer','Tømrer','Tømrer','VVS','VVS','Mekaniker','Automekaniker','Entreprenør','Tømrer','Tømrer'];
@@ -77,6 +78,7 @@ do $$begin
  if (select count(*) from public.kr_directory_v1 where industry in ('Mekaniker','Automekaniker'))<>2 then raise exception 'mechanic directory count';end if;
  if exists(select 1 from public.kr_directory_v1 where id in (current_setting('kr.full_listing_9')::uuid,current_setting('kr.full_listing_10')::uuid)) then raise exception 'unavailable company catalog';end if;
  begin perform * from public.kr_message_inbox_v1();raise exception 'anonymous inbox';exception when insufficient_privilege then null;end;
+ begin perform * from public.kr_operator_activity_v1();raise exception 'anonymous operator activity';exception when insufficient_privilege then null;end;
  begin perform * from public.kr_customer_quotes_v1();raise exception 'anonymous proposals';exception when insufficient_privilege then null;end;
 end$$;
 reset role;
@@ -99,6 +101,11 @@ do $$declare n integer;uid uuid;jid uuid;iid uuid;target uuid;
   if (select count(*) from public.kr_my_jobs_v1())<>1 or (select count(*) from public.kr_my_inquiries_v1())<>1 then raise exception 'customer own items: %',n;end if;
   if exists(select 1 from public.kr_relevant_jobs_v1()) then raise exception 'customer company lead visibility';end if;
  end loop;
+end$$;
+
+select set_config('request.jwt.claim.sub','c2300000-0000-4000-8000-000000000090',true);
+do $$begin
+ if not exists(select 1 from public.kr_operator_activity_v1() where private_customers=4 and visible_companies=8 and open_invites=0 and activated_invites=10 and open_jobs=4 and jobs_without_quotes=4 and open_inquiries=4 and inquiries_without_quotes=4 and visible_quotes=0 and visible_threads=0) then raise exception 'activity coverage before quotes';end if;
 end$$;
 
 -- Every active firm receives exactly one matching job, only four receive
@@ -124,6 +131,7 @@ do $$declare n integer;job_n integer;jid uuid;iid uuid;t uuid;q record;
   if not exists(select 1 from public.kr_job_contact_v1(jid) where phone='11111111') then raise exception 'matching contact: %',n;end if;
   if exists(select 1 from public.kr_job_contact_v1(('c2320000-0000-4000-8000-'||lpad(((job_n%4)+1)::text,12,'0'))::uuid)) then raise exception 'other branch contact: %',n;end if;
   begin perform * from public.kr_operator_queue_v1();raise exception 'company operator access';exception when insufficient_privilege then null;end;
+  begin perform * from public.kr_operator_activity_v1();raise exception 'company operator activity';exception when insufficient_privilege then null;end;
   if public.kr_company_set_lead_stage_v1('job',jid,'contacted')<>'contacted' then raise exception 'lead stage: %',n;end if;
   perform public.kr_company_save_quote_v1('job',jid,price[n],'Fiktivt prisforslag inkl. moms',null);
   if (select count(*) from public.kr_company_quotes_v1())<>1 then raise exception 'company sees competitor proposal: %',n;end if;
@@ -167,6 +175,7 @@ do $$declare n integer;jid uuid;iid uuid;q record;t record;ids uuid[];counts int
   if (select sum(unread_count) from public.kr_message_inbox_v1())<>0 then raise exception 'unread not cleared: %',n;end if;
   perform public.kr_message_send_v1(public.kr_message_start_v1('job',jid,q.quote_id),gen_random_uuid(),'Fiktivt kundesvar, ikke bindende');
   begin perform * from public.kr_billing_summary_v1('live');raise exception 'customer sees billing';exception when insufficient_privilege then null;end;
+  begin perform * from public.kr_operator_activity_v1();raise exception 'customer sees activity';exception when insufficient_privilege then null;end;
  end loop;
 end$$;
 
@@ -183,6 +192,7 @@ end$$;
 -- Active, canceled, overdue, renewed, all 4 plan prices; no live payment.
 select set_config('request.jwt.claim.sub','c2300000-0000-4000-8000-000000000090',true);
 do $$declare n integer;r record;plans text[]:=array['intro','intro','basis','pro','business','pro'];begin
+ if not exists(select 1 from public.kr_operator_activity_v1() where private_customers=4 and visible_companies=8 and open_invites=0 and activated_invites=10 and open_jobs=4 and jobs_without_quotes=0 and open_inquiries=4 and inquiries_without_quotes=0 and visible_quotes=12 and visible_threads=12) then raise exception 'activity after proposals and conversations';end if;
  if not exists(select 1 from public.kr_billing_summary_v1('live') where paying_count=0 and trial_count=8 and not_paying_count=2 and mrr_ore=0 and received_month_ore=0) then raise exception 'initial billing totals';end if;
  for n in 1..6 loop
   select * into r from public.kr_billing_rows_v1('test','all',null,'',0) where listing_id=current_setting('kr.full_listing_'||n)::uuid;
@@ -218,6 +228,7 @@ select set_config('request.jwt.claim.sub','c2300000-0000-4000-8000-000000000090'
 do $$declare q record;begin
  select * into q from public.kr_operator_queue_v1() where id=current_setting('kr.full_listing_4')::uuid;
  if public.kr_operator_decide_v1(q.id,q.review_version,'revoke','verification_invalid',true)<>'revoked' then raise exception 'revoke failed';end if;
+ if not exists(select 1 from public.kr_operator_activity_v1() where visible_companies=7 and open_jobs=4 and jobs_without_quotes=0 and open_inquiries=3 and inquiries_without_quotes=0 and visible_quotes=10 and visible_threads=10) then raise exception 'revoked activity visibility';end if;
 end$$;
 select set_config('request.jwt.claim.sub','c2300000-0000-4000-8000-000000000022',true);
 do $$begin
@@ -259,11 +270,18 @@ update kr_private.billing_config set customer_mode=true where singleton;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','c2300000-0000-4000-8000-000000000090',true);
 do $$begin
+ if not exists(select 1 from public.kr_operator_activity_v1() where private_customers=4 and visible_companies=7 and open_jobs=3 and jobs_without_quotes=0 and open_inquiries=2 and inquiries_without_quotes=0 and visible_quotes=6 and visible_threads=6) then raise exception 'activity cascade/closed counts';end if;
  if not exists(select 1 from public.kr_billing_settings_v1() where customer_mode and not test_enabled and not processor_connected) then raise exception 'test release gate';end if;
  begin perform * from public.kr_billing_summary_v1('test');raise exception 'test accounting exposed after release gate';exception when insufficient_privilege then null;end;
  begin perform * from public.kr_billing_rows_v1('test','all',null,'',0);raise exception 'test subscription rows exposed after release';exception when insufficient_privilege then null;end;
  if not exists(select 1 from public.kr_billing_summary_v1('live') where paying_count=0 and mrr_ore=0 and received_month_ore=0) then raise exception 'live-only totals after release gate';end if;
 end$$;
 reset role;
-select 'PASS: 10 firm invitations, 10 reviews, 8 directory listings, 4 customer journeys, matching/contact, 12 proposals and chats, unread, 4 plans, simulated accounting, live-only gate, revocation, rate limit, deletion' as result;
+update kr_private.pilot_operators set enabled=false where user_id='c2300000-0000-4000-8000-000000000090';
+set local role authenticated;
+do $$begin
+ begin perform * from public.kr_operator_activity_v1();raise exception 'disabled administrator sees activity';exception when insufficient_privilege then null;end;
+end$$;
+reset role;
+select 'PASS: activity summary, 10 firm invitations, 10 reviews, 8 directory listings, 4 customer journeys, matching/contact, 12 proposals and chats, unread, 4 plans, simulated accounting, live-only gate, revocation, rate limit, deletion' as result;
 rollback;

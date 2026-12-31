@@ -5,7 +5,7 @@ import {BRANCHES,safeWebsite,safeReviewLink,validateDraft,fetchPublicListing,isL
 import {normalizeBillingSettings,normalizeBillingSummary,normalizeBillingPlans,normalizeBillingRows,normalizeBillingHistory,validateTestBillingAction} from './billing-model.mjs';
 import {normalizeInvites,normalizeInviteDraft,hashInviteCode,validateInviteActivation} from './invite-model.mjs';
 import {normalizeLeadStages,normalizeCompanySubscription,validateLeadStage} from './company-model.mjs';
-import {validateReviewDecision,normalizeQueue,normalizeCounts} from './operator-model.mjs';
+import {validateReviewDecision,normalizeQueue,normalizeCounts,normalizeActivity} from './operator-model.mjs';
 export const REGIONS=['Hovedstaden','Sjælland','Syddanmark','Midtjylland','Nordjylland','Hele Danmark'];
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const emailPattern=/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
@@ -300,6 +300,7 @@ export function createPilotClient({fetcher=globalThis.fetch,now=()=>Date.now()}=
   operatorInvites,createOperatorInvite,revokeOperatorInvite,redeemCompanyInvite,activateCompanyInvite,
   accountRoute:async()=>{const route=await rpc('kr_pilot_account_route_v1');if(!['operator','account'].includes(route))throw new PilotError('Kontotypen kunne ikke bekræftes. Prøv at logge ind igen.','AUTH');return route},
   isOperator:async()=>(await rpc('kr_is_operator_v1'))===true,
+  operatorActivity:async()=>normalizeActivity(one(await rpc('kr_operator_activity_v1'))),
   operatorQueue:async()=>normalizeQueue(await rpc('kr_operator_queue_v1')),operatorCounts:async()=>normalizeCounts(await rpc('kr_operator_counts_v1')),
   listingReview:async()=>one(await rpc('kr_my_listing_review_v1')),decideReview,
   targetListing,createInquiry,closeInquiry,deleteClosedInquiry,inquiryContact,inquiryCount,companyLeadStages,companySubscription,setLeadStage,messageInbox,startMessageThread,messagePage,sendMessage,markMessagesRead,customerQuotes:()=>quoteRows('customer'),companyQuotes:()=>quoteRows('company'),saveQuote,withdrawQuote,chooseQuote,

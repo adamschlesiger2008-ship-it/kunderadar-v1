@@ -42,3 +42,11 @@ export function normalizeCounts(rows){
  }
  return out;
 }
+
+// Fail closed on missing, inconsistent, fractional or non-finite activity data.
+// Retain only declared aggregate fields; never keep an unexpected user payload.
+export function normalizeActivity(row){
+ const counts=['private_customers','visible_companies','open_invites','activated_invites','open_jobs','jobs_without_quotes','open_inquiries','inquiries_without_quotes','visible_quotes','visible_threads'];
+ if(!row||typeof row.snapshot_at!=='string'||!Number.isFinite(Date.parse(row.snapshot_at))||!counts.every(k=>Number.isSafeInteger(row[k])&&row[k]>=0)||row.jobs_without_quotes>row.open_jobs||row.inquiries_without_quotes>row.open_inquiries||row.visible_quotes<row.open_jobs-row.jobs_without_quotes+row.open_inquiries-row.inquiries_without_quotes)throw new Error('Ugyldigt driftsoverblik.');
+ return Object.fromEntries(['snapshot_at',...counts].map(k=>[k,row[k]]));
+}

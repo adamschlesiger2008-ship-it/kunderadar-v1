@@ -30,6 +30,8 @@ katalogrækker testes med landsdækkende søgning, by, postnummer, budget,
 timeprissortering, branchealias, nøjagtig profillink, fjernet godkendelse,
 forbindelsesfejl og mobil/desktop. Derudover sammenligner den autentificerede
 mock-kunderejse to konkurrerende prisforslag. Der sendes ingen rigtige beskeder.
+Det samlede driftsoverblik testes også med tomme og udfyldte data,
+rolle-/MFA-afvisning, tilbagekaldelse, sletning og fejl i API-svaret.
 CI bygger hele schemaet fra bunden og kører alle regressionstest; den
 undersøger særskilt det faktiske pilots REST-endpoints med anonym nøgle.
 
@@ -51,6 +53,9 @@ undersøger særskilt det faktiske pilots REST-endpoints med anonym nøgle.
   kontroller ulæste beskeder hos begge parter.
 - [ ] Afvis og tilbagekald en profil, luk og slet opgaven, kontroller
   adgang på begge konti; ryd de disposable testkonti og data op.
+- [ ] Kontrollér driftsoverblikkets antal kunder, synlige virksomheder, åbne
+  opgaver og henvendelser, manglende prisforslag og aktive samtaler. Tallene
+  skal falde, når virksomhedens adgang fjernes eller opgaven lukkes.
 - [ ] Test adminens simulerede betalingsoversigt. Kontrollér at rigtige
   nøgletal stadig er nul. Når eksterne testvirksomheder er udtrykkeligt
   godkendt, aktiver den fælles kundepilot-lås fra

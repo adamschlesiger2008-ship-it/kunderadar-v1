@@ -7,11 +7,13 @@
 https://supabase.com/dashboard/project/vnsjcvjmrjzgyxnwauxk/auth/users
 
 Brug Authentication → Users → Add user → Create user (ikke Send invitation),
-hvis dette tilbydes i dashboardet. Opret to fiktive testkonti, fx
-`kunde-pilot@example.invalid` og `firma-pilot@example.invalid`, med hver sin
-selvvalgte prøveadgangskode. Bekræft e-mail manuelt kun for disse disponible
-testkonti (auto-confirm), hvis UI'et tillader det. Send ingen invitation eller
-e-mail til en virkelig tredjepart. Del ikke adgangskoder i chat eller GitHub.
+hvis dette tilbydes i dashboardet. Efter ejerens udtrykkelige accept: opret en disponibel privatkundetestkonto
+med en ejerstyret testadresse og en selvvalgt prøveadgangskode. Bekræft
+e-mail manuelt kun for denne egen testkonto (auto-confirm), hvis UI'et
+tillader det. Virksomhedskonti kræver nu en invitation; følg
+[invitationsvejledningen](pilot-invitations.md) for én ejerstyret testadresse,
+inden rigtige virksomheder kontaktes. Ingen ekstern mail eller invitation
+uden ejerens accept. Del ikke adgangskoder i chat eller GitHub.
 
 Selvregistrering er bevidst slået fra i pilotens frontend, indtil Auth →
 URL Configuration er sat til den eksakte beskyttede side:
@@ -31,7 +33,7 @@ Cloudflare-koden er en særskilt beskyttelse. Log derefter ind på pilotkontoen.
 3. Sæt samtykke. Opgaven vises under Mine opgaver. Log ud.
 
 ## 3. Virksomhed
-1. Log ind med virksomhedens testkonto, vælg Virksomhed og navn `Fiktiv virksomhed`.
+1. Aktivér den ejerstyrede testinvitation, log ind med virksomhedens egen testkonto, og kontrollér at invitationen har givet virksomhedsprofilen. Brug kun fiktive oplysninger.
 2. Profil: virksomhedsnavn `Pilot Tømrer (Fiktiv)`, CVR `00000000`, branche
    Tømrer, speciale Terrasser, fiktiv by, Midtjylland, postnummer 7500,
    timepris 475, telefon 11111111, e-mail test@example.invalid.
@@ -43,12 +45,10 @@ Cloudflare-koden er en særskilt beskyttelse. Log derefter ind på pilotkontoen.
 med særskilt, autoriseret operatørkonto. Gennemgå den fiktive profil,
 sæt de fire bekræftelser, og godkend. Test også ændringsønske og
 tilbagetrækning med fiktiv profil. Ingen e-mail sendes.
-Alternativt for teknisk første test, indtil operatørkontoen er autoriseret:
-åbn PILOT-projektets Table Editor: https://supabase.com/dashboard/project/vnsjcvjmrjzgyxnwauxk/editor
-I `kr_service_listings` kontrollér præcis den fiktive profil, status og CVR,
-og sæt `approved=true` på dens række. Triggeren sætter 14-dages udløb.
-Sæt aldrig selv `subscription_until` i testflowet; det ville omgå testen.
-I en rigtig pilot med virksomheder skal CVR og kontaktdata kontrolleres af operatøren.
+Brug kun operatorportalen til det manuelle godkendelsesforløb, så
+kontrolpunkterne og revisionsloggen afprøves. Ændr ikke direkte
+`approved` eller `subscription_until` i databasen. I en rigtig pilot med
+virksomheder skal CVR og kontaktdata kontrolleres af operatøren.
 
 Opdatér i virksomhedsportal. Forvent:
 - Aktiv prøveadgang med udløbsdato.
@@ -72,8 +72,20 @@ Log ind som virksomhed og opdatér. Opgave og kontakt må ikke længere vises.
 Log ind som privatkunde igen; vælg Slet lukket opgave og bekræft, hvis
 du ønsker at fjerne den og kontaktoplysningerne permanent.
 
-## 7. Status og næste gate
+## 7. Prisforslag og beskeder
+- Brug to ejerstyrede, godkendte testvirksomheder, når ejeren har godkendt testen.
+- Virksomheder sender forskellige, uforpligtende priser inkl. moms på samme
+  fiktive opgave. Kunden sammenligner, markerer én som interessant og skriver
+  en fiktiv besked på opgaven.
+- Virksomheden ser egen pris og interesse samt ulæst besked; åbner samtalen,
+  svarer, og opdaterer prisforslag (interessen skal nulstilles).
+- Kunden ser svar og ulæst tæller. Luk opgaven: prisforslag og samtalen skjules
+  hos begge, og kaskadeslettes ved permanent sletning.
+
+## 8. Status og næste gate
 TED-visningen er tom, indtil en autoriseret operatør frigiver gennemgåede,
 ikke-udløbne udbud i pilotdatabasen. Ingen produktionens udbud er importeret.
 Betaling er endnu ikke forbundet. Senere Stripe test-mode, mailopsætning,
 gennemgående ægte bruger- og adgangstest samt ejerens visuelle godkendelse.
+
+Den samlede [release-checkliste](pilot-release-checklist.md) skelner mellem automatiske tests og den manuelle sluttest.

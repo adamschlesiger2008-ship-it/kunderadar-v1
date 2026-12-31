@@ -194,3 +194,15 @@ revoked, expired, identity-changed or closed sources hide related threads;
 deleting a source cascades to its thread/messages. Authenticated access is
 through narrow RPCs only, without direct private-table grants. Synthetic
 rollback DB tests and mocked browser accounts; no actual invitations.
+
+### Samlet intern kvalitetstest — 31. december 2026
+
+Ny rollback-fixture `verify_full_pilot_journey.sql` forbinder 10 syntetiske
+virksomhedsoprettelser, 4 privatkunder, 12 prisforslag og samtaler, testøkonomi,
+real-only release-gate, tilbagekaldelse og sletning. Kører kun i en tom isoleret
+pilot/CI. Katalogets browser-test afprøver ti rækker, flere brancher, by,
+postnummer, priser, nøjagtige links og ændret godkendelse. Valget
+Pilotvirksomheder bevares nu ved genindlæsning; katalog/profil genkontrolleres
+ved retur til fanen. Ingen eksempeldata erstatter en fejlet pilotforespørgsel.
+[Release-checklisten](pilot-release-checklist.md) samler næste manuelle gate.
+Ingen faktiske invitationer, kontoer, betalinger eller kundepilot-lås ændret.

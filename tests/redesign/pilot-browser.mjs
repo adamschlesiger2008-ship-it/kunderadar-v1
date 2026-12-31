@@ -9,7 +9,7 @@ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||c
 const customer='10000000-0000-4000-8000-000000000001', firm='10000000-0000-4000-8000-000000000002', listingId='20000000-0000-4000-8000-000000000001';
 const recovery='10000000-0000-4000-8000-000000000003',inviteCode='KR-'+'A'.repeat(48),recoveryCode='KR-'+'B'.repeat(48);
 const tokens={[recovery]:'test-only-existing-token-1234567',[customer]:'test-only-customer-token-1234567',[firm]:'test-only-company-token-1234567'};
-const users=new Map(),jobs=new Map(),inquiries=new Map(),stages=new Map(),quotes=new Map(),threads=new Map();let messageRetryOnce=true,activated=false,listing=null,approved=false,contactReads=0,inquiryReads=0,inquiryRetryOnce=true;const calls=[];
+const users=new Map(),jobs=new Map(),inquiries=new Map(),stages=new Map(),quotes=new Map(),threads=new Map();let competitorQuote=null,messageRetryOnce=true,activated=false,listing=null,approved=false,contactReads=0,inquiryReads=0,inquiryRetryOnce=true;const calls=[];
 await mkdir('kr-screens',{recursive:true});
 try{
  const context=await browser.newContext({viewport:{width:390,height:900},deviceScaleFactor:1});
@@ -110,7 +110,8 @@ try{
   if(path.endsWith('/kr_customer_quotes_v1')||path.endsWith('/kr_company_quotes_v1')){
    assert.deepEqual(body,{});const customerRead=path.endsWith('/kr_customer_quotes_v1');
    assert.ok(customerRead?uid===customer:uid===firm||uid===recovery);
-   return reply(approved&&(customerRead?uid===customer:uid===firm)?[...quotes.values()].filter(q=>q.kind==='job'?jobs.get(q.source_id)?.status==='published':inquiries.get(q.source_id)?.status==='open'):[]);
+   const own=[...quotes.values()],all=customerRead&&competitorQuote?[...own,competitorQuote]:own;
+   return reply(approved&&(customerRead?uid===customer:uid===firm)?all.filter(q=>q.kind==='job'?jobs.get(q.source_id)?.status==='published':inquiries.get(q.source_id)?.status==='open'):[]);
   }
   if(path.endsWith('/kr_company_save_quote_v1')){
    assert.equal(uid,firm);assert.equal(approved,true);
@@ -121,8 +122,11 @@ try{
    quotes.set(key,q);return reply(q.version);
   }
   if(path.endsWith('/kr_customer_choose_quote_v1')){
-   assert.equal(uid,customer);const q=[...quotes.values()].find(x=>x.quote_id===body.p_quote_id&&x.version===body.p_version);
-   assert.ok(q);q.interested=body.p_interested;return reply(true);
+   assert.equal(uid,customer);const all=[...quotes.values(),...(competitorQuote?[competitorQuote]:[])];
+   const q=all.find(x=>x.quote_id===body.p_quote_id&&x.version===body.p_version);
+   assert.ok(q);
+   if(body.p_interested)for(const other of all)if(other.kind===q.kind&&other.source_id===q.source_id)other.interested=false;
+   q.interested=body.p_interested;return reply(true);
   }
   if(path.endsWith('/kr_company_withdraw_quote_v1')){
    assert.equal(uid,firm);const entry=[...quotes.entries()].find(([k,q])=>q.quote_id===body.p_quote_id&&q.version===body.p_version);
@@ -299,6 +303,8 @@ try{
  await page.getByRole('button',{name:'Send prisforslag',exact:true}).click();
  await page.getByText('Prisforslaget er gemt og sendt til kunden i piloten.',{exact:true}).waitFor();
  assert.equal(quotes.size,2);
+ const currentJob=[...jobs.values()][0];
+ competitorQuote={quote_id:randomUUID(),version:randomUUID(),kind:'job',source_id:currentJob.id,company_name:'Fiktiv konkurrent',price_dkk:1800,note:'Fiktivt konkurrerende prisforslag',interested:false,updated_at:'2026-12-29T10:00:00Z'};
 
  await overflow();await page.screenshot({path:'kr-screens/390-pilot-direct-company.png',fullPage:true});
  // These are in-memory mock accounts, no real Auth or data calls; verify no storage.
@@ -329,11 +335,19 @@ try{
  const jobCard=page.locator('article.card').filter({has:page.getByRole('heading',{name:'Fiktiv terrassetest',exact:true})});
  const inquiryCard=page.locator('article.card').filter({has:page.getByRole('heading',{name:'Fiktiv direkte forespørgsel',exact:true})});
  await jobCard.getByText('2.500 kr.',{exact:true}).waitFor();await inquiryCard.getByText('900 kr.',{exact:true}).waitFor();
- await jobCard.getByRole('button',{name:'Jeg er interesseret'}).click();await page.getByText('Interesse markeret. Ingen aftale er indgået.',{exact:true}).waitFor();
- await jobCard.getByText('Du har markeret interesse').waitFor();
+ assert.deepEqual(await jobCard.locator('.quote-company').allTextContents(),['Fiktiv konkurrent','Fiktiv virksomhed']);
+ assert.deepEqual(await jobCard.locator('.quote-price').allTextContents(),['1.800 kr.','2.500 kr.']);
+ const competingCard=jobCard.locator('.quote-option').filter({hasText:'Fiktiv konkurrent'});
+ const ownCard=jobCard.locator('.quote-option').filter({hasText:'Fiktiv virksomhed'});
+ await competingCard.getByRole('button',{name:'Jeg er interesseret'}).click();await page.getByText('Interesse markeret. Ingen aftale er indgået.',{exact:true}).waitFor();
+ await competingCard.getByText('Du har markeret interesse').waitFor();assert.equal(competitorQuote.interested,true);
+ await ownCard.getByRole('button',{name:'Jeg er interesseret'}).click();await page.getByText('Interesse markeret. Ingen aftale er indgået.',{exact:true}).waitFor();
+ await ownCard.getByText('Du har markeret interesse').waitFor();
+ assert.equal(competitorQuote.interested,false);assert.equal(await jobCard.locator('.quote-selected').count(),1);
  await overflow();await page.screenshot({path:'kr-screens/390-pilot-price-comparison.png',fullPage:true});
  await page.getByRole('button',{name:'Log ud'}).click();await login('firma@example.invalid');await companyTab('jobs');
  await page.getByText('Kunden er interesseret',{exact:true}).waitFor();
+ assert.equal(await page.getByText('Fiktiv konkurrent',{exact:true}).count(),0);
  await page.locator('[data-quote-form=job] [name=price]').fill('2600');
  await page.getByRole('button',{name:'Opdater prisforslag',exact:true}).click();
  await page.getByText('Prisforslaget er gemt og sendt til kunden i piloten.',{exact:true}).waitFor();
@@ -344,7 +358,7 @@ try{
  assert.equal(quotes.size,1);
  await page.getByRole('button',{name:'Log ud'}).click();await login('kunde@example.invalid');
  await jobCard.getByText('2.600 kr.',{exact:true}).waitFor();
- await jobCard.getByRole('button',{name:'Jeg er interesseret'}).waitFor();
+ await ownCard.getByRole('button',{name:'Jeg er interesseret'}).waitFor();
  await inquiryCard.getByText('Ingen prisforslag endnu.',{exact:true}).waitFor();
  await page.getByRole('button',{name:'Luk forespørgslen'}).click();
  await page.getByRole('button',{name:'Slet lukket forespørgsel'}).click();

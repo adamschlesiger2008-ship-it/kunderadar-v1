@@ -32,6 +32,14 @@ const liveFilters=()=>({branch:'Alle brancher',area:'Hele Danmark',budget:'Alle 
 const initialLive=new URLSearchParams(location.search).get('catalog')==='pilot';
 const state={filters:initialLive?liveFilters():{...DEFAULT_FILTERS},mode:initialLive?'live':'demo',live:[],limited:false,liveStatus:'idle',request:0,controller:null,route:{page:'forside'},draft:{title:'',branch:'Tømrer',description:'',area:'Holstebro'},target:null,profileLookup:null,profileController:null};
 const selectedFirms=()=>state.mode==='demo'?DEMO_FIRMS:state.live.filter(f=>f.expiresAt>Date.now());
+// Keep an explicitly selected pilot catalogue across refresh/deep links;
+// never silently replace it with fictional companies.
+function rememberCatalogueMode(){
+ const url=new URL(location.href);
+ if(state.mode==='live')url.searchParams.set('catalog','pilot');else url.searchParams.delete('catalog');
+ if(url.href!==location.href)history.replaceState(null,'',url.pathname+url.search+url.hash);
+}
+
 const options=(list,selected)=>list.map(v=>'<option value="'+e(v)+'"'+(v===selected?' selected':'')+'>'+e(v)+'</option>').join('');
 const link=(text,route,extra='')=>'<a class="button '+extra+'" href="#'+route+'">'+text+'</a>';
 const heading=(title,desc)=>'<div class="section-heading"><h1>'+title+'</h1><p>'+desc+'</p></div>';
@@ -175,6 +183,7 @@ function render({focus=true}={}){
  }
  if(r.page==='virksomhed'&&isListingId(r.id)){
   if(state.mode!=='live'){state.mode='live';state.filters=liveFilters()}
+  rememberCatalogueMode();
   if(!state.profileLookup)void loadProfile(r.id);
  }
  document.title=titles[r.page];
@@ -189,13 +198,14 @@ function switchMode(mode){
  if(mode==='live')state.filters=liveFilters();
  else state.filters={...DEFAULT_FILTERS};
  }
+ rememberCatalogueMode();
  main.innerHTML=search();updateSearch();if(mode==='live')void loadLive();
  document.querySelector('[data-mode="'+mode+'"]')?.focus();
 }
 function resetFilters(){state.filters=state.mode==='demo'?{...DEFAULT_FILTERS,branch:'Alle brancher',area:'Hele Danmark'}:liveFilters();main.innerHTML=search();updateSearch();document.getElementById('branch')?.focus()}
 main.addEventListener('click',event=>{
  const btn=event.target.closest('button');if(!btn)return;
- if(btn.dataset.branch){state.filters={...DEFAULT_FILTERS,branch:btn.dataset.branch,area:state.mode==='live'?'Hele Danmark':(btn.dataset.branch==='Entreprenør'?'Hele Danmark':'Holstebro')};location.hash='find-virksomhed'}
+ if(btn.dataset.branch){state.filters=state.mode==='live'?{...liveFilters(),branch:btn.dataset.branch}:{...DEFAULT_FILTERS,branch:btn.dataset.branch,area:btn.dataset.branch==='Entreprenør'?'Hele Danmark':'Holstebro'};location.hash='find-virksomhed'}
  if(btn.dataset.mode)switchMode(btn.dataset.mode);
  if('retry' in btn.dataset)void loadLive();
  if('profileRetry' in btn.dataset&&state.route.page==='virksomhed'){void loadProfile(state.route.id);main.innerHTML=profile(state.route.id);}
@@ -214,6 +224,18 @@ main.addEventListener('submit',event=>{
 });
 document.querySelector('.skip')?.addEventListener('click',event=>{event.preventDefault();main.focus();main.scrollIntoView()});
 window.addEventListener('hashchange',()=>render());
+// Profile approval or a trial may have changed while the page was in the
+// background. Revalidate on return, and fail closed instead of reusing stale data.
+function refreshVisibleCatalogue(){
+ if(document.hidden||state.mode!=='live')return;
+ if(state.route.page==='find-virksomhed'&&state.liveStatus!=='loading')void loadLive();
+ else if(state.route.page==='virksomhed'&&isListingId(state.route.id)&&state.profileLookup?.status!=='loading'){
+  void loadProfile(state.route.id);main.innerHTML=profile(state.route.id);
+ }
+}
+window.addEventListener('focus',refreshVisibleCatalogue);
+document.addEventListener('visibilitychange',refreshVisibleCatalogue);
+
 window.addEventListener('pagehide',()=>{state.controller?.abort();state.profileController?.abort();state.profileLookup=null;state.live=[];state.draft={title:'',branch:'Tømrer',description:'',area:'Holstebro'};state.target=null});
 window.addEventListener('pageshow',event=>{if(event.persisted){state.liveStatus='idle';render({focus:false})}});
 render({focus:false});

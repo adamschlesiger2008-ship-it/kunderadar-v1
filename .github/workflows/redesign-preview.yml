@@ -65,6 +65,7 @@ jobs:
           trap 'kill "$server" 2>/dev/null || true' EXIT
           for i in {1..20}; do curl -fsS http://127.0.0.1:8765/redesign/ >/dev/null && break; sleep 1; done
           node tests/redesign/browser.mjs
+          node tests/redesign/full-directory-browser.mjs
           node tests/redesign/pilot-browser.mjs
           node tests/redesign/operator-browser.mjs
       - name: Live isolated pilot public settings and directory smoke

@@ -88,6 +88,7 @@ jobs:
             -f db/pilot/verify_company_workspace.sql \
             -f db/pilot/verify_company_invitations.sql \
             -f db/pilot/verify_company_quotes.sql \
-            -f db/pilot/verify_internal_messages.sql
+            -f db/pilot/verify_internal_messages.sql \
+            -f db/pilot/verify_full_pilot_journey.sql
           PGDATABASE=kunderadar_pilot_fixture psql -v ON_ERROR_STOP=1 -c "select 1 / case when (select count(*) from auth.users) = 0 and (select count(*) from auth.mfa_factors)=0 and (select count(*) from kr_private.company_lead_work)=0 and (select count(*) from kr_private.company_invites)=0 and (select count(*) from kr_private.company_quotes)=0 and (select count(*) from kr_private.message_threads)=0 and (select count(*) from kr_private.thread_messages)=0 and (select count(*) from public.kr_jobs)=0 and (select count(*) from public.kr_direct_inquiries)=0 and (select count(*) from public.kr_inquiry_contacts)=0 and (select count(*) from kr_private.pilot_operators)=0 and (select count(*) from kr_private.listing_review_log)=0 and (select count(*) from kr_private.billing_subscriptions)=0 and (select count(*) from kr_private.billing_receipts)=0 and (select count(*) from kr_private.billing_test_actions)=0 then 1 else 0 end as rollback_verified"
           echo "PASS: full pilot schema, role isolation, trial, matching branch, contact, close, rollback"

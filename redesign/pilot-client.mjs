@@ -44,8 +44,8 @@ export function validateInquiry(input){
 // receives only the public key for the isolated pilot and accepts no URL inputs.
 export function createPilotClient({fetcher=globalThis.fetch,now=()=>Date.now()}={}){
  if(!/^https:\/\/vnsjcvjmrjzgyxnwauxk\.supabase\.co$/.test(PILOT_URL)||!/^sb_publishable_[A-Za-z0-9_-]+$/.test(PILOT_KEY))throw new Error('Pilotdatabasen er ikke konfigureret.');
- let access=null,user=null,expires=0,epoch=0;
- const clear=()=>{access=null;user=null;expires=0;epoch++};
+ let access=null,user=null,expires=0,epoch=0,pendingFactor=null;
+ const clear=()=>{access=null;user=null;expires=0;pendingFactor=null;epoch++};
  function requireSession(){if(!access||!user||now()>=expires){clear();throw new PilotError('Din pilotsession er udløbet. Log ind igen.','AUTH')}return {access,user,epoch}}
  async function request(path,{method='GET',body,bearer,prefer,auth=false,signal}={}){
   if(typeof path!=='string'||!/^\/(?:auth|rest)\/v1\//.test(path)||path.includes('\\'))throw new PilotError('Ugyldig API-rute.');
@@ -98,6 +98,54 @@ export function createPilotClient({fetcher=globalThis.fetch,now=()=>Date.now()}=
   if(!previous)return true;
   try{await request('/auth/v1/logout?scope=local',{method:'POST',bearer:previous});return true}catch{return false}
  }
+ // Auth MFA uses only this user's verified session and the official Auth endpoints.
+ async function operatorSecurity(){
+  const r=one(await rpc('kr_operator_security_v1'));
+  if(r===null)return null;
+  const keys=['enabled','mfa_required','verified_totp','aal2','access_allowed'];
+  if(!keys.every(k=>typeof r[k]==='boolean')||r.access_allowed!==(r.enabled&&((!r.mfa_required&&!r.verified_totp)||(r.verified_totp&&r.aal2))))throw new PilotError('Administratorens sikkerhed kunne ikke bekræftes.','AUTH');
+  return Object.fromEntries(keys.map(k=>[k,r[k]]));
+ }
+ async function listTotpFactors(){
+  const u=currentUser(),verified=await authenticated('/auth/v1/user');
+  if(verified?.id!==u.id||!verified.email_confirmed_at)throw new PilotError('Kontobekræftelse mislykkedes. Log ind igen.','AUTH');
+  const factors=verified.factors??[];
+  if(!Array.isArray(factors)||factors.length>50)throw new PilotError('Uventet sikkerhedsstatus.','AUTH');
+  return factors.filter(f=>f?.factor_type==='totp').map(f=>{
+   if(!uuid.test(f.id)||!['verified','unverified'].includes(f.status))throw new PilotError('Uventet sikkerhedsstatus.','AUTH');
+   return {id:f.id,status:f.status,name:trim(f.friendly_name).slice(0,100)||'Authenticator'};
+  });
+ }
+ async function enrollTotp(){
+  if(pendingFactor)throw new PilotError('Afslut først den igangværende opsætning.','VALIDATION');
+  const r=await authenticated('/auth/v1/factors',{method:'POST',body:{factor_type:'totp',friendly_name:'KundeRadar '+crypto.randomUUID().slice(0,8),issuer:'KundeRadar'}});
+  if(!uuid.test(r?.id)||r?.type!=='totp'||typeof r?.totp?.secret!=='string'||!/^[A-Z2-7]{16,128}={0,6}$/i.test(r.totp.secret))throw new PilotError('Opsætningsnøglen kunne ikke hentes.','API');
+  pendingFactor=r.id;
+  // Only a setup key, never the QR SVG or URI; neither key nor token persisted.
+  return {id:r.id,secret:r.totp.secret};
+ }
+ async function cancelTotpEnrollment(id){
+  if(id!==pendingFactor||!uuid.test(id))throw new PilotError('Ugyldig, ufærdig opsætning.','VALIDATION');
+  const factors=await listTotpFactors();
+  if(!factors.some(f=>f.id===id&&f.status==='unverified'))throw new PilotError('Opsætningen kunne ikke afbrydes sikkert. Log ind igen.','AUTH');
+  await authenticated('/auth/v1/factors/'+id,{method:'DELETE'});pendingFactor=null;return true;
+ }
+ async function verifyTotp(id,code){
+  if(!uuid.test(id)||typeof code!=='string'||!/^\d{6}$/.test(code))throw new PilotError('Indtast den 6-cifrede kode fra din authenticator.','VALIDATION');
+  const start=requireSession(),factors=await listTotpFactors();
+  if(!factors.some(f=>f.id===id&&(f.status==='verified'||f.status==='unverified'&&id===pendingFactor)))throw new PilotError('Authenticatoren kunne ikke bekræftes.','AUTH');
+  const challenge=await authenticated('/auth/v1/factors/'+id+'/challenge',{method:'POST',body:{}});
+  if(!uuid.test(challenge?.id))throw new PilotError('Koden kunne ikke udfordres.','API');
+  let result;
+  try{result=await authenticated('/auth/v1/factors/'+id+'/verify',{method:'POST',body:{challenge_id:challenge.id,code}})}
+  catch(err){if(err.code==='API')throw new PilotError('Koden kunne ikke bekræftes. Kontrollér koden og prøv igen.','MFA');throw err}
+  const token=result?.access_token,sec=Number(result?.expires_in);
+  if(typeof token!=='string'||token.length<20||token.length>16000||!Number.isFinite(sec)||sec<=0)throw new PilotError('Sikker session kunne ikke bekræftes. Log ind igen.','AUTH');
+  const verified=await request('/auth/v1/user',{bearer:token});
+  if(start.epoch!==epoch||now()>=expires||verified?.id!==start.user.id||!verified.email_confirmed_at)throw new PilotError('Sessionen er ændret. Log ind igen.','AUTH');
+  access=token;expires=now()+Math.min(sec,3600)*1000;pendingFactor=null;epoch++;return true;
+ }
+ async function requireOperatorMfa(){if(await rpc('kr_operator_require_mfa_v1')!==true)throw new PilotError('Totrinsbeskyttelse kunne ikke bekræftes.','AUTH');return true;}
  async function getProfile(){
   const u=currentUser();return one(await authenticated(table('kr_profiles',{select:'user_id,account_type,display_name',user_id:'eq.'+u.id,limit:'1'})));
  }
@@ -161,6 +209,7 @@ export function createPilotClient({fetcher=globalThis.fetch,now=()=>Date.now()}=
   billingSummary:async mode=>normalizeBillingSummary(one(await rpc('kr_billing_summary_v1',{p_mode:billingMode(mode)}))),
   billingPlans:async mode=>normalizeBillingPlans(await rpc('kr_billing_plans_v1',{p_mode:billingMode(mode)})),billingRows,billingTestAction,
   billingHistory:async mode=>normalizeBillingHistory(await rpc('kr_billing_history_v1',{p_mode:billingMode(mode)})),
+  operatorSecurity,listTotpFactors,enrollTotp,cancelTotpEnrollment,verifyTotp,requireOperatorMfa,sessionExpiresAt:()=>expires,
   accountRoute:async()=>{const route=await rpc('kr_pilot_account_route_v1');if(!['operator','account'].includes(route))throw new PilotError('Kontotypen kunne ikke bekræftes. Prøv at logge ind igen.','AUTH');return route},
   isOperator:async()=>(await rpc('kr_is_operator_v1'))===true,
   operatorQueue:async()=>normalizeQueue(await rpc('kr_operator_queue_v1')),operatorCounts:async()=>normalizeCounts(await rpc('kr_operator_counts_v1')),

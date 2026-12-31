@@ -9,6 +9,8 @@ const admin='10000000-0000-4000-8000-000000000088',ordinary='10000000-0000-4000-
 const item={id:'20000000-0000-4000-8000-000000000088',review_version:'30000000-0000-4000-8000-000000000088',company_name:'Fiktiv Tømrer',cvr:'00000000',industry:'Tømrer',work_type:'Montering',description:'En fiktiv virksomhed',city:'Testby',region:'Midtjylland',contact_email:'test@example.invalid',phone:'11111111',website:'',postal_code:'7500',hourly_price_dkk_incl_vat:475,public_contact_consent:true,approved:false,subscription_until:null,created_at:'2026-12-29T00:00:00Z',review_status:'pending',reason_code:null,reviewed_at:null};
 let enabled=true,queueReads=0,tokenCalls=0,profileReads=0,staleOnce=true,customerMode=false,simStatus='not_paying',simPlan=null,simReceived=0;const decisions=[],billingActions=[];
 const billingPlans=[{code:'intro',name:'Introduktion',monthly_price_ore:29900,launch_available:true},{code:'basis',name:'Basis',monthly_price_ore:19900,launch_available:false},{code:'pro',name:'Pro',monthly_price_ore:39900,launch_available:false},{code:'business',name:'Business',monthly_price_ore:79900,launch_available:false}];
+let mfaRequired=false,verifiedFactor=false,pendingFactor=false;
+const factorId='32000000-0000-4000-8000-000000000088',challengeId='33000000-0000-4000-8000-000000000088',setupSecret='JBSWY3DPEHPK3PXP';
 const identity='31000000-0000-4000-8000-000000000088';
 
 await mkdir('kr-screens',{recursive:true});
@@ -16,19 +18,29 @@ try{
  const context=await browser.newContext({viewport:{width:390,height:900}});const page=await context.newPage();const errors=[];
  page.on('pageerror',err=>errors.push(String(err)));
  page.on('request',req=>{if(req.url().includes('supabase.co'))assert.ok(req.url().startsWith(origin),'no production network')});
- const headers={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'apikey,authorization,content-type,prefer'};
+ const headers={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,DELETE,OPTIONS','access-control-allow-headers':'apikey,authorization,content-type,prefer'};
  await page.route(origin+'/**',async route=>{
   const req=route.request(),u=new URL(req.url()),m=req.method(),path=u.pathname;
   if(m==='OPTIONS')return route.fulfill({status:200,headers});
-  const body=req.postDataJSON?.()||null,auth=req.headers().authorization,uid=auth==='Bearer synthetic-admin-token-123456789'?admin:auth==='Bearer synthetic-company-token-123456789'?ordinary:null;
+  const body=req.postDataJSON?.()||null,auth=req.headers().authorization,aal2=auth==='Bearer synthetic-admin-aal2-token-123456789',uid=aal2||auth==='Bearer synthetic-admin-token-123456789'?admin:auth==='Bearer synthetic-company-token-123456789'?ordinary:null;
+  const allowed=uid===admin&&enabled&&((!mfaRequired&&!verifiedFactor)||(verifiedFactor&&aal2));
   const reply=(data,status=200)=>route.fulfill({status,headers,contentType:'application/json',body:status===204?'':JSON.stringify(data)});
   if(path==='/auth/v1/token'){tokenCalls++;return reply({access_token:body.email.startsWith('admin')?'synthetic-admin-token-123456789':'synthetic-company-token-123456789',expires_in:3600})}
-  if(path==='/auth/v1/user')return reply({id:uid,email:uid===admin?'admin@example.invalid':'firma@example.invalid',email_confirmed_at:'2026-12-29T00:00:00Z'});
+  if(path==='/auth/v1/user')return reply({id:uid,email:uid===admin?'admin@example.invalid':'firma@example.invalid',email_confirmed_at:'2026-12-29T00:00:00Z',factors:uid===admin&&(verifiedFactor||pendingFactor)?[{id:factorId,factor_type:'totp',status:verifiedFactor?'verified':'unverified',friendly_name:'KundeRadar test'}]:[]});
+  if(path==='/auth/v1/factors'&&m==='POST'&&uid===admin&&!verifiedFactor){assert.equal(body.factor_type,'totp');pendingFactor=true;return reply({id:factorId,type:'totp',totp:{secret:setupSecret}})}
+  if(path==='/auth/v1/factors/'+factorId&&m==='DELETE'&&uid===admin&&pendingFactor&&!verifiedFactor){pendingFactor=false;return reply(null,204)}
+  if(path==='/auth/v1/factors/'+factorId+'/challenge'&&uid===admin&&(pendingFactor||verifiedFactor))return reply({id:challengeId});
+  if(path==='/auth/v1/factors/'+factorId+'/verify'&&uid===admin&&(pendingFactor||verifiedFactor)){
+   assert.equal(body.challenge_id,challengeId);if(body.code!=='123456')return reply({},422);
+   pendingFactor=false;verifiedFactor=true;return reply({access_token:'synthetic-admin-aal2-token-123456789',expires_in:3600,refresh_token:'ignored'});
+  }
   if(path==='/auth/v1/logout')return reply(null,204);
   if(path.endsWith('/kr_pilot_account_route_v1'))return reply(uid===admin?'operator':'account');
   if(path.endsWith('/kr_profiles')){profileReads++;return reply([])}
-  if(path.endsWith('/kr_is_operator_v1'))return reply(uid===admin&&enabled);
-  if(uid!==admin||!enabled)return reply({},403);
+  if(path.endsWith('/kr_operator_security_v1'))return reply(uid===admin?[{enabled,mfa_required:mfaRequired,verified_totp:verifiedFactor,aal2,access_allowed:allowed}]:[]);
+  if(path.endsWith('/kr_operator_require_mfa_v1')){if(!allowed||!aal2||!verifiedFactor)return reply({},403);mfaRequired=true;return reply(true)}
+  if(path.endsWith('/kr_is_operator_v1'))return reply(allowed);
+  if(!allowed)return reply({},403);
   if(path.endsWith('/kr_billing_settings_v1'))return reply([{customer_mode:customerMode,processor_connected:false,test_enabled:!customerMode}]);
   if(path.includes('/kr_billing_')&&body?.p_mode==='test'&&customerMode)throw Error('Client called test billing after customer-mode lock');
   if(path.endsWith('/kr_billing_summary_v1')){
@@ -148,6 +160,31 @@ try{
  await login('admin@example.invalid');await page.getByRole('heading',{name:'Administratoroverblik'}).waitFor();
  await page.reload();await page.getByRole('heading',{name:'Administratorlogin'}).waitFor();assert.equal(await page.locator('.billing-section').count(),0);
  await login('admin@example.invalid');await page.getByRole('heading',{name:'Administratoroverblik'}).waitFor();
+ // The real dashboard must be hidden until the extra factor is verified.
+ const beforeMfa=queueReads;
+ await page.getByRole('button',{name:'Opsæt totrinsbekræftelse'}).click();
+ await page.getByRole('heading',{name:'Opsæt totrinsbekræftelse'}).waitFor();
+ assert.equal(await page.locator('.billing-section').count(),0);
+ await page.getByText('Vis den private opsætningsnøgle').click();assert.equal(await page.locator('.mfa-key code').innerText(),setupSecret);
+ await page.getByRole('button',{name:'Afbryd opsætning'}).click();
+ await page.getByText('Opsætning afbrudt.').waitFor();assert.equal(pendingFactor,false);
+ await page.getByRole('button',{name:'Opsæt totrinsbekræftelse'}).click();
+ await page.getByRole('heading',{name:'Opsæt totrinsbekræftelse'}).waitFor();
+ await page.locator('#operator-mfa [name=code]').fill('000000');await page.getByRole('button',{name:'Bekræft og slå til'}).click();
+ await page.getByText('Koden kunne ikke bekræftes.',{exact:false}).waitFor();assert.equal(mfaRequired,false);
+ await page.locator('#operator-mfa [name=code]').fill('123456');await page.getByRole('button',{name:'Bekræft og slå til'}).click();
+ await page.getByText('Totrinslogin aktiv',{exact:true}).waitFor();assert.equal(mfaRequired,true);assert.equal(await page.locator('.mfa-key').count(),0);
+ await page.getByRole('button',{name:'Log ud'}).click();const afterEnrollment=queueReads;
+ await login('admin@example.invalid');await page.getByRole('heading',{name:'Bekræft dit login med to trin'}).waitFor();
+ assert.equal(queueReads,afterEnrollment);assert.equal(await page.locator('.billing-section').count(),0);
+ await page.locator('#operator-mfa [name=code]').fill('123456');await page.getByRole('button',{name:'Bekræft login'}).click();
+ await page.getByRole('heading',{name:'Administratoroverblik'}).waitFor();assert.ok(queueReads>beforeMfa);
+ await page.clock.install();await page.clock.fastForward(16*60*1000);
+ await page.getByText('Du er automatisk logget ud efter 15 minutters inaktivitet.').waitFor();assert.equal(await page.locator('.billing-section').count(),0);
+ assert.deepEqual(await page.evaluate(()=>({local:localStorage.length,session:sessionStorage.length})),{local:0,session:0});
+ await login('admin@example.invalid');await page.getByRole('heading',{name:'Bekræft dit login med to trin'}).waitFor();
+ await page.locator('#operator-mfa [name=code]').fill('123456');await page.getByRole('button',{name:'Bekræft login'}).click();
+ await page.getByRole('heading',{name:'Administratoroverblik'}).waitFor();
  enabled=false;await page.getByRole('button',{name:'Opdater'}).click();await page.getByText('Kontoen har ikke administratoradgang.',{exact:false}).waitFor();
  assert.equal(await page.locator('.operator-profile').count(),0);
  // Disabled administrator remains an admin-only account: no customer onboarding, no privileged data.

@@ -8,9 +8,22 @@ import {REVIEW_LABELS,CHANGE_REASONS,REVOKE_REASONS,reviewLabel,reasonLabel} fro
 // Direct entry uses its own client. No password, token or user ID is passed via URL/storage.
 export function mountOperator({main,client=createPilotClient(),user=null}){
  if(!main||main.id!=='operator-main')throw new Error('Missing operator portal.');
-const fresh=()=>({user:null,rows:[],counts:null,billing:freshBilling(),filter:'all',search:'',busy:false,message:'',isError:false});
-let state=fresh(),epoch=0;
+const fresh=()=>({user:null,security:null,mfa:null,ready:false,rows:[],counts:null,billing:freshBilling(),filter:'all',search:'',busy:false,message:'',isError:false});
+const IDLE_MS=15*60*1000;
+let state=fresh(),epoch=0,lastActivity=Date.now();
 function reset(message='',isError=false){epoch++;state=fresh();state.message=message;state.isError=isError}
+function lockSession(message='Du er automatisk logget ud efter 15 minutters inaktivitet.',error=true){
+ if(!state.user)return;const close=client.signOut();reset(message,error);render();const ticket=epoch;void close.then(ok=>{if(!ok&&ticket===epoch&&!state.user)status('Du er logget ud på denne side. Serverens logout kunne ikke bekræftes.',true)}).catch(()=>{});
+}
+function sessionOpen(){
+ if(!state.user)return true;
+ const expiry=client.sessionExpiresAt();
+ if(!expiry||Date.now()>=expiry){lockSession('Din session er udløbet. Log ind igen.');return false}
+ if(Date.now()-lastActivity>=IDLE_MS){lockSession();return false}
+ return true;
+}
+function touchSession(){if(state.user&&sessionOpen())lastActivity=Date.now()}
+
 function status(message='',error=false){state.message=message;state.isError=error;const el=document.getElementById('operator-status');if(el){el.textContent=message;el.classList.toggle('operator-error',error)}}
 const outputStatus=()=>'<p role="status" aria-live="polite" id="operator-status" class="status '+(state.isError?'operator-error':'')+'">'+e(state.message)+'</p>';
 const date=value=>{const time=Date.parse(value);return Number.isFinite(time)?new Intl.DateTimeFormat('da-DK',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Copenhagen'}).format(time):'Ikke angivet'};
@@ -25,6 +38,22 @@ function loginView(){
  '<section class="card pilot-auth"><h2>Administratorlogin</h2><p>Kun en særskilt autoriseret operatørkonto har adgang. En normal virksomhedskonto kan ikke godkende profiler.</p>'+
  '<form class="job-form" id="operator-login"><label class="field"><span>E-mail</span><input name="email" type="email" required maxlength="254" autocomplete="email"></label><label class="field"><span>Adgangskode</span><input name="password" type="password" required maxlength="200" autocomplete="current-password"></label><button class="button full" type="submit">Log ind som administrator</button></form>'+outputStatus()+'</section>'+
  '<div class="notice">Kun særskilt autoriserede administratorer har adgang til økonomi og virksomhedsgodkendelser.</div></div>';
+}
+function mfaView(){
+ const m=state.mfa,setup=m.phase==='setup',recovery=m.phase==='recovery';
+ const title=setup?'Opsæt totrinsbekræftelse':recovery?'Administratoradgang er låst':'Bekræft dit login med to trin';
+ const logout='<button type="button" class="button button-outline" data-logout>Log ud</button>';
+ const input='<label class="field"><span>6-cifret kode fra din authenticator</span><input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>';
+ if(recovery)return '<div class="content operator-content"><section class="card pilot-auth"><h1>'+title+'</h1><p>Den krævede authenticator kan ikke bekræftes. Kontakt projektets ejer for sikker gendannelse. Der vises ingen virksomheds- eller betalingsdata.</p>'+outputStatus()+logout+'</section></div>';
+ const select=setup?'':'<label class="field"><span>Authenticator</span><select name="factor" required>'+m.factors.map(f=>'<option value="'+e(f.id)+'">'+e(f.name)+'</option>').join('')+'</select></label>';
+ const setupText=setup?'<p>Åbn en authenticator-app, tilføj en konto med opsætningsnøgle, og vælg tidsbaseret engangskode. Navngiv den KundeRadar.</p><details class="mfa-key"><summary>Vis den private opsætningsnøgle</summary><code>'+e(m.secret)+'</code><small>Hold nøglen privat. Del den ikke i chat eller med andre.</small></details>':'<p>Åbn din authenticator-app og indtast koden for KundeRadar. Administrationen bliver først synlig efter bekræftelsen.</p>';
+ return '<div class="content operator-content"><section class="card pilot-auth mfa-panel"><h1>'+title+'</h1>'+setupText+'<form class="job-form" id="operator-mfa">'+select+input+'<button type="submit" class="button full">'+(setup?'Bekræft og slå til':'Bekræft login')+'</button></form>'+outputStatus()+'<div class="row">'+(setup?'<button type="button" class="button button-outline" data-mfa-cancel>Afbryd opsætning</button>':'')+logout+'</div></section></div>';
+}
+function securityCard(){
+ const s=state.security;
+ if(!s)return '';
+ const protectedNow=s.verified_totp&&s.aal2&&s.mfa_required;
+ return '<section class="card operator-security"><div><h3>Kontosikkerhed</h3><p>'+(protectedNow?'Totrinsbekræftelse er aktiv.':'Beskyt din administratorkonto med en authenticator-app.')+'</p><small>Automatisk log ud efter 15 minutters inaktivitet.</small></div>'+(protectedNow?'<span class="pill">Totrinslogin aktiv</span>':'<button type="button" class="button button-outline" data-mfa-start>Opsæt totrinsbekræftelse</button>')+'</section>';
 }
 function actionForms(row){
  const attr=' data-id="'+e(row.id)+'" ';
@@ -68,7 +97,7 @@ function updateList(){
 function dashboard(){
  const total=state.counts?Object.values(state.counts).reduce((a,b)=>a+b,0):null;
  const metric=(label,key)=>'<article class="card metric"><small>'+label+'</small><strong>'+ (state.counts?fullNumber(state.counts[key]):'—')+'</strong></article>';
- return '<div class="content operator-content"><div class="operator-heading"><div class="section-heading"><h1>Administratoroverblik</h1><p>Abonnementer, omsætning og godkendelser samlet ét sted.</p></div><div class="operator-session"><small>'+e(state.user.email)+'</small><button type="button" class="button button-outline" data-logout>Log ud</button></div></div>'+outputStatus()+billingView(state.billing)+'<h2>Godkendelseskø</h2>'+
+ return '<div class="content operator-content"><div class="operator-heading"><div class="section-heading"><h1>Administratoroverblik</h1><p>Abonnementer, omsætning og godkendelser samlet ét sted.</p></div><div class="operator-session"><small>'+e(state.user.email)+'</small><button type="button" class="button button-outline" data-logout>Log ud</button></div></div>'+outputStatus()+securityCard()+billingView(state.billing)+'<h2>Godkendelseskø</h2>'+
  '<p>Gennemgå profilerne, før de får synlighed og prøveadgang.</p>'+
  '<div class="metrics pilot-metrics">'+metric('Afventer','pending')+metric('Aktiv prøveadgang','active')+metric('Ændringer ønsket','changes_requested')+'</div>'+
  '<div class="row"><small>'+(total===null?'Status ikke hentet':fullNumber(total)+' virksomhedsprofiler (egne profiler undtaget)')+'</small><button type="button" class="button button-outline" data-refresh>Opdater</button></div>'+
@@ -77,7 +106,25 @@ function dashboard(){
  '<p class="status" id="operator-list-status"></p><div id="operator-list"></div>'+
  '</div>';
 }
-function render(){main.innerHTML=state.user?dashboard():loginView();if(state.user)updateList()}
+function render(){
+ main.innerHTML=!state.user?loginView():state.mfa?mfaView():state.ready?dashboard():'<div class="content operator-content"><p role="status" id="operator-status" class="status">Kontrollerer administratoradgang…</p></div>';
+ if(state.user&&state.ready&&!state.mfa)updateList();
+}
+async function startAuthorized(){
+ state.ready=false;state.rows=[];state.counts=null;state.billing=freshBilling();state.mfa=null;lastActivity=Date.now();
+ const security=await client.operatorSecurity();
+ if(!security?.enabled)throw new PilotError('Kontoen har ikke administratoradgang. Kontakt ejeren.','OPERATOR');
+ state.security=security;
+ if(!security.access_allowed){
+  const factors=security.verified_totp?(await client.listTotpFactors()).filter(f=>f.status==='verified'):[];
+  state.mfa=factors.length?{phase:'challenge',factors}:{phase:'recovery'};
+  status('');return;
+ }
+ // An already verified factor must be latched before data is displayed.
+ if(security.verified_totp&&security.aal2&&!security.mfa_required){await client.requireOperatorMfa();state.security=await client.operatorSecurity();if(!state.security?.mfa_required||!state.security.access_allowed)throw new PilotError('Totrinsbeskyttelse kunne ikke bekræftes.','AUTH')}
+ await refresh();state.ready=true;status('Administratoradgang bekræftet.');
+}
+
 async function refreshBilling(){
  const ticket=epoch,b=state.billing;
  b.settings=null;b.summary=null;b.plans=[];b.rows=[];b.history=[];b.error='';
@@ -111,12 +158,12 @@ async function refresh(){
  state.rows=rows;state.counts=counts;await refreshBilling();
 }
 async function run(action){
- if(state.busy)return;state.busy=true;const ticket=epoch;status('Arbejder…');
+ if(state.busy||!sessionOpen())return;state.busy=true;const ticket=epoch;status('Arbejder…');
  const controls=[...main.querySelectorAll('button,input,select')];controls.forEach(c=>c.disabled=true);
  try{await action();if(ticket===epoch&&state.message==='Arbejder…')status('')}
  catch(err){
   if(ticket!==epoch)return;
-  if(err.code==='OPERATOR'||err.code==='AUTH'){await client.signOut();reset(err.message,true);render();return}
+  if(err.code==='OPERATOR'||err.code==='AUTH'){const close=client.signOut();reset(err.message,true);render();void close.catch(()=>{});return}
   status(err?.name==='PilotError'?err.message:'Handlingen kunne ikke gennemføres. Opdatér køen, og prøv igen.',true);
  }
  finally{if(ticket===epoch){state.busy=false;render()}}
@@ -127,12 +174,28 @@ main.addEventListener('submit',ev=>{
  if(form.id==='operator-login'){
   form.elements.password.value='';
   void run(async()=>{
-   try{state.user=await client.signIn(data.email,data.password);await refresh();status('Administratoradgang bekræftet.')}
+   try{state.user=await client.signIn(data.email,data.password);await startAuthorized()}
    catch(err){await client.signOut();reset(err?.name==='PilotError'?err.message:'Login kunne ikke gennemføres.',true);render()}
   });
   return;
  }
  if(!state.user)return;
+ if(form.id==='operator-mfa'&&state.mfa&&state.mfa.phase!=='recovery'){
+  const m=state.mfa,id=m.phase==='setup'?m.id:data.factor;
+  if(m.phase==='challenge'&&!m.factors.some(f=>f.id===id))return;
+  form.elements.code.value='';
+  void run(async()=>{
+   await client.verifyTotp(id,String(data.code||'').trim());
+   // Do not retain or render the TOTP secret after successful Auth verification.
+   state.mfa=null;state.ready=false;render();
+   try{
+    const sec=await client.operatorSecurity();
+    if(!sec?.enabled||!sec.verified_totp||!sec.aal2||!sec.access_allowed)throw new PilotError('Totrinslogin kunne ikke bekræftes.','AUTH');
+    await client.requireOperatorMfa();await startAuthorized();status('Totrinsbekræftelse er aktiv.');
+   }catch{throw new PilotError('Totrinsbekræftelsen skal færdiggøres. Log ind igen.','AUTH')}
+  });return;
+ }
+ if(!state.ready||state.mfa)return;
  if(form.id==='billing-filter'){
   const b=state.billing;b.filter=data.status;b.plan=data.plan;b.search=data.search;b.offset=0;
   void run(async()=>{await refreshBilling();status('Abonnementsoversigten er opdateret.')});return;
@@ -177,6 +240,18 @@ main.addEventListener('change',ev=>{
 });
 main.addEventListener('click',ev=>{
  const btn=ev.target.closest('button');if(!btn||state.busy)return;
+ if('logout' in btn.dataset){lockSession('Du er logget ud.',false);return}
+ if('mfaStart' in btn.dataset&&state.ready&&!state.mfa){
+  void run(async()=>{
+   const sec=await client.operatorSecurity();if(!sec?.enabled||!sec.access_allowed)throw new PilotError('Administratoradgang skal bekræftes igen.','AUTH');
+   if(sec.verified_totp){await startAuthorized();return}
+   const m=await client.enrollTotp();state.ready=false;state.rows=[];state.counts=null;state.billing=freshBilling();state.mfa={phase:'setup',id:m.id,secret:m.secret};status('');
+  });return;
+ }
+ if('mfaCancel' in btn.dataset&&state.mfa?.phase==='setup'){
+  void run(async()=>{await client.cancelTotpEnrollment(state.mfa.id);state.mfa=null;await startAuthorized();status('Opsætning afbrudt.');});return;
+ }
+ if(!state.ready||state.mfa)return;
  if(btn.dataset.billingMode){
   const b=state.billing;if(btn.dataset.billingMode===b.mode||!['live','test'].includes(btn.dataset.billingMode))return;
   if(btn.dataset.billingMode==='test'&&!b.settings?.test_enabled)return;
@@ -188,16 +263,20 @@ main.addEventListener('click',ev=>{
   void run(async()=>{await refreshBilling();status('Abonnementsoversigten er opdateret.')});return;
  }
  if('refresh' in btn.dataset){void run(async()=>{await refresh();status('Køen er opdateret.')});return}
- if('logout' in btn.dataset){void run(async()=>{const ok=await client.signOut();reset(ok?'Du er logget ud.':'Du er logget ud på siden; serverens logout kunne ikke bekræftes.');render()});return}
 });
 document.querySelector('.skip')?.addEventListener('click',ev=>{ev.preventDefault();main.focus();main.scrollIntoView()});
+// The screen is cleared as soon as the local idle/expiry check detects a lock.
+// Background tabs are checked again before interacting when visible/focused.
+const timer=window.setInterval(()=>{sessionOpen()},5000);
+for(const event of ['pointerdown','keydown','touchstart','input'])main.addEventListener(event,touchSession,{capture:true,passive:true});
+window.addEventListener('focus',sessionOpen);document.addEventListener('visibilitychange',()=>{sessionOpen()});
 window.addEventListener('pagehide',()=>{client.clear();reset();render()});
 window.addEventListener('pageshow',ev=>{if(ev.persisted){client.clear();reset();render()}});
 if(user){
  // Render no authenticated data before server authorization succeeds.
  main.innerHTML='<div class="content operator-content"><p role="status" id="operator-status" class="status">Kontrollerer administratoradgang…</p></div>';
  return run(async()=>{
-  try{state.user=user;await refresh();status('Administratoradgang bekræftet.')}
+  try{state.user=user;await startAuthorized()}
   catch(err){await client.signOut();reset(err?.name==='PilotError'?err.message:'Login kunne ikke gennemføres.',true);render()}
  });
 }

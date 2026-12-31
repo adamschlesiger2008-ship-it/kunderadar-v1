@@ -29,6 +29,7 @@ const denied=[
  ['/rest/v1/rpc/kr_billing_rows_v1','POST','{"p_mode":"live","p_status":"all","p_plan":null,"p_search":"","p_offset":0}'],
  ['/rest/v1/rpc/kr_pilot_account_route_v1','POST'],
  ['/rest/v1/rpc/kr_is_operator_v1','POST'],
+ ['/rest/v1/rpc/kr_operator_security_v1','POST'],
  ['/rest/v1/rpc/kr_operator_queue_v1','POST'],
  ['/rest/v1/rpc/kr_operator_counts_v1','POST'],
  ['/rest/v1/rpc/kr_my_listing_review_v1','POST'],

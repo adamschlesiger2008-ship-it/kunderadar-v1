@@ -118,3 +118,14 @@ Supabase-advisor markerer den valgfrie kontrol af lækkede passwords som
 ikke aktiveret (kræver ifølge Supabase Pro-plan eller højere). Ingen opgradering
 foretaget. Stærk unik adgangskode og kommende admin-MFA bør vurderes inden
 åbning for rigtige kundedata.
+
+## Kontosikkerhed (31. december 2026)
+Migration 013 indfører frivillig TOTP-totrinsbekræftelse for operatører.
+Når operatøren har bekræftet sin authenticator, kræver økonomi, historik,
+godkendelser og testsimuleringer en AAL2-session; serveren fastholder
+kravet, selv om faktoren efterfølgende fjernes. Kontoen er ikke tilmeldt
+på forhånd. Rigtige kunder, betalingsudbyder og produktion er uændrede.
+Siden tømmer den lokale session ved 15 minutters inaktivitet eller
+tokenudløb og forsøger serverlogout. Et allerede udstedt token kan
+stadig være gyldigt indtil det udløber; dette er ikke en serverstyret
+inaktivitetsgrænse. Live rolle- og tilbageførselstest er bestået.

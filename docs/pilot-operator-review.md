@@ -82,3 +82,17 @@ ind igen og uden at få en kundeprofil. Ved logout eller genindlæsning ryddes d
 lokale session. Deaktivering spærrer fortsat for administrative data og for
 oprettelse af en almindelig profil fra den reserverede administratorkonto.
 Brug separat ordinær konto til egentlige kunde- eller virksomhedstest.
+
+## Frivillig totrinsbekræftelse
+Log ind og vælg Opsæt totrinsbekræftelse under Kontosikkerhed. Tilføj
+den private opsætningsnøgle manuelt som en tidsbaseret konto i en
+authenticator-app. Bekræft den viste sekscifrede kode i KundeRadar.
+Der vises ikke en QR-kode. Del aldrig nøglen eller koden i chat.
+Efter bekræftelse kræver serveren en ekstra kode ved hvert nyt login,
+og data vises først efter bekræftelsen. Fjern ikke den sidste faktor.
+Hvis telefonen mistes, kræves sikker identitetskontrol og manuel
+gendannelse hos projektets ejer; ingen automatisk omgåelse.
+Før aktivering skal administratoren selv teste og sikre adgang til
+sin authenticator. Ingen opsætning på den faktiske konto er foretaget.
+Automatisk lokal logout efter 15 minutters inaktivitet, serverlogout
+forsøges; genindlæsning eller udløbet session kræver nyt login.

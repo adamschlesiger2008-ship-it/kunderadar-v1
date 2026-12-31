@@ -69,3 +69,27 @@ test('account destination is authenticated and fails closed on unknown server re
  route='account';assert.equal(await cli.accountRoute(),'account');route=null;
  await assert.rejects(cli.accountRoute(),/Kontotypen/);
 });
+
+test('operator MFA verifies the factor and upgrades the in-memory session before latching',async()=>{
+ const factor='30000000-0000-4000-8000-000000000001',challenge='30000000-0000-4000-8000-000000000002',aal2Token='synthetic-aal2-token-never-persist';
+ let pending=false,verified=false,required=false;const calls=[];
+ const cli=createPilotClient({now:()=>1000,fetcher:async(url,params)=>{
+  const path=new URL(url).pathname,body=params.body?JSON.parse(params.body):null,aal2=params.headers.Authorization==='Bearer '+aal2Token;
+  calls.push({path,aal2,body});
+  if(path.endsWith('/token'))return response({access_token:token,expires_in:3600});
+  if(path.endsWith('/user'))return response({id,email:'admin@example.invalid',email_confirmed_at:'2026-12-29T00:00:00Z',factors:pending||verified?[{id:factor,factor_type:'totp',status:verified?'verified':'unverified',friendly_name:'Test'}]:[]});
+  if(path.endsWith('/kr_operator_security_v1'))return response([{enabled:true,mfa_required:required,verified_totp:verified,aal2,access_allowed:!required&&!verified||verified&&aal2}]);
+  if(path.endsWith('/factors')){pending=true;return response({type:'totp',id:factor,totp:{secret:'JBSWY3DPEHPK3PXP'}})}
+  if(path.endsWith('/challenge'))return response({id:challenge});
+  if(path.endsWith('/verify')){assert.equal(body.challenge_id,challenge);if(body.code!=='123456')return response({},422);verified=true;pending=false;return response({access_token:aal2Token,expires_in:3600,refresh_token:'ignored'})}
+  if(path.endsWith('/kr_operator_require_mfa_v1')){assert.ok(aal2&&verified);required=true;return response(true)}
+  throw Error(path);
+ }});
+ await cli.signIn('admin@example.invalid','synthetic-password');assert.equal((await cli.operatorSecurity()).access_allowed,true);
+ const setup=await cli.enrollTotp();assert.equal(setup.id,factor);
+ await assert.rejects(cli.verifyTotp(factor,'000000'),/Koden kunne ikke bekræftes/);
+ assert.equal(required,false);await cli.verifyTotp(factor,'123456');
+ assert.equal((await cli.operatorSecurity()).aal2,true);await cli.requireOperatorMfa();assert.equal((await cli.operatorSecurity()).mfa_required,true);
+ assert.equal(cli.sessionExpiresAt(),3601000);
+ assert.equal(calls.filter(c=>c.path.endsWith('/kr_operator_require_mfa_v1')).length,1);
+});

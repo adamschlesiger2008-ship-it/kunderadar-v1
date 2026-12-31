@@ -77,3 +77,13 @@ idempotens, afvisning af genbrug af ID med nye parametre, opsigelse,
 restancer, fornyelse, pakkeaggregater, måneds- og refundberegning, fuld
 test/live-adskillelse og kundepilotlåsen. Browserens login og betalinger
 er mockdata; der er endnu ingen faktiske betalinger eller processor.
+
+## Historiske betalinger
+Migration 012 tilføjer et skrivebeskyttet RPC for 12 kalendermåneder, inkl.
+indeværende måned, med indbetalt, tilbagebetalt og netto ekskl. moms pr. plan.
+Månedsgrænser er København-tid. Refusioner tilhører den måned, hvor de
+registreres, og planens kode gemmes på receipt-eventet (ikke på abonnementets
+nuværende plan). Måneder uden registreringer viser 0, og en måned kan være
+negativ. Historikken kan ikke bruges til at udlede historiske aktive kunder,
+MRR, dækningsbidrag eller overskud. Månedsvalg genhenter oversigten og
+genkontrollerer, om simulering stadig er tilladt.

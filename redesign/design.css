@@ -251,3 +251,18 @@ strong {font-weight:680}
 .operator-session{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap;max-width:100%}
 .operator-session small{overflow-wrap:anywhere;min-width:0}
 @media(max-width:600px){.operator-heading{flex-direction:column;gap:8px}.operator-session{width:100%;justify-content:space-between}}
+
+/* Monthly receipt history, compact and responsive; amounts stay readable at 320px. */
+.billing-history{display:grid;gap:14px}
+.billing-history .section-heading{margin:0}
+.history-select{max-width:380px}
+.billing-history-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.history-amount{display:grid;gap:4px;background:var(--subtle);padding:12px;border-radius:8px;min-width:0}
+.history-amount strong,.history-plan-net{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.history-net{background:var(--soft-green)}
+.history-plans{margin-top:12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px}
+.history-plan{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:12px 0;border-top:1px solid var(--border);min-width:0}
+.history-plan div{display:grid;gap:4px;min-width:0}
+.history-plan small{color:var(--muted);overflow-wrap:anywhere}
+.history-plan-net{min-width:0;max-width:45%;text-align:right}
+@media(max-width:650px){.history-plans{grid-template-columns:1fr}.billing-history-totals{grid-template-columns:repeat(2,minmax(0,1fr))}.history-net{grid-column:1/-1}}

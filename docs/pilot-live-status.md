@@ -104,3 +104,17 @@ Log ud er placeret øverst. Et genindlæst dokument kræver stadig login.
 Deaktiverede administratorer får ingen data og bliver ikke sendt til almindelig
 profiloprettelse. Anonyme besøgende har ikke adgang til administrative RPC'er.
 Ingen produktionsændring eller betaling. Live SQL-rolletests er bestået.
+
+## Månedshistorik (31. december 2026)
+Migration 012 viser de seneste 12 danske kalendermåneder med registrerede
+indbetalinger, tilbagebetalinger og nettobeløb pr. abonnement og samlet.
+Historikken bruger abonnementsplanen på selve betalingsposteringen, ikke den
+nuværende pakke. Den viser ikke estimeret historisk MRR eller fortjeneste.
+Månedsvalg opdaterer data og genkontrollerer kundepilotlåsen. Testhistorik har
+samme adgangskontrol som øvrige testsimulationer og indgår aldrig i live-data.
+Live SQL-test af månedsgrænser, refusioner, planhistorik og adgang bestået.
+Ingen betalingsudbyder er tilkoblet; den rigtige historik er derfor 0 kr.
+Supabase-advisor markerer den valgfrie kontrol af lækkede passwords som
+ikke aktiveret (kræver ifølge Supabase Pro-plan eller højere). Ingen opgradering
+foretaget. Stærk unik adgangskode og kommende admin-MFA bør vurderes inden
+åbning for rigtige kundedata.

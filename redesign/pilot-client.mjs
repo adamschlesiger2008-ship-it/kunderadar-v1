@@ -1,6 +1,6 @@
 import {PILOT_URL,PILOT_KEY,PILOT_REDIRECT,PILOT_SIGNUP_ENABLED} from './pilot-config.mjs';
 import {BRANCHES,safeWebsite,safeReviewLink,validateDraft,fetchPublicListing,isListingId} from './model.mjs';
-import {normalizeBillingSettings,normalizeBillingSummary,normalizeBillingPlans,normalizeBillingRows,validateTestBillingAction} from './billing-model.mjs';
+import {normalizeBillingSettings,normalizeBillingSummary,normalizeBillingPlans,normalizeBillingRows,normalizeBillingHistory,validateTestBillingAction} from './billing-model.mjs';
 import {validateReviewDecision,normalizeQueue,normalizeCounts} from './operator-model.mjs';
 export const REGIONS=['Hovedstaden','Sjælland','Syddanmark','Midtjylland','Nordjylland','Hele Danmark'];
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -160,6 +160,7 @@ export function createPilotClient({fetcher=globalThis.fetch,now=()=>Date.now()}=
  return {billingSettings:async()=>normalizeBillingSettings(one(await rpc('kr_billing_settings_v1'))),
   billingSummary:async mode=>normalizeBillingSummary(one(await rpc('kr_billing_summary_v1',{p_mode:billingMode(mode)}))),
   billingPlans:async mode=>normalizeBillingPlans(await rpc('kr_billing_plans_v1',{p_mode:billingMode(mode)})),billingRows,billingTestAction,
+  billingHistory:async mode=>normalizeBillingHistory(await rpc('kr_billing_history_v1',{p_mode:billingMode(mode)})),
   accountRoute:async()=>{const route=await rpc('kr_pilot_account_route_v1');if(!['operator','account'].includes(route))throw new PilotError('Kontotypen kunne ikke bekræftes. Prøv at logge ind igen.','AUTH');return route},
   isOperator:async()=>(await rpc('kr_is_operator_v1'))===true,
   operatorQueue:async()=>normalizeQueue(await rpc('kr_operator_queue_v1')),operatorCounts:async()=>normalizeCounts(await rpc('kr_operator_counts_v1')),

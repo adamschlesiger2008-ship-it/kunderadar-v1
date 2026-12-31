@@ -80,15 +80,16 @@ function dashboard(){
 function render(){main.innerHTML=state.user?dashboard():loginView();if(state.user)updateList()}
 async function refreshBilling(){
  const ticket=epoch,b=state.billing;
- b.settings=null;b.summary=null;b.plans=[];b.rows=[];b.error='';
+ b.settings=null;b.summary=null;b.plans=[];b.rows=[];b.history=[];b.error='';
  if(!await client.isOperator())throw new PilotError('Kontoen har ikke administratoradgang. Kontakt ejeren.','OPERATOR');
  try{
   b.settings=await client.billingSettings();
-  if(!b.settings.test_enabled&&b.mode==='test'){b.mode='live';b.filter='all';b.plan='all';b.search='';b.offset=0;b.pending=null}
+  if(!b.settings.test_enabled&&b.mode==='test'){b.mode='live';b.filter='all';b.plan='all';b.search='';b.offset=0;b.pending=null;b.historyMonth=null}
   const mode=b.mode;
-  const [summary,plans,rows]=await Promise.all([client.billingSummary(mode),client.billingPlans(mode),client.billingRows(mode,{status:b.filter,plan:b.plan==='all'?null:b.plan,search:b.search,offset:b.offset})]);
+  const [summary,plans,rows,history]=await Promise.all([client.billingSummary(mode),client.billingPlans(mode),client.billingRows(mode,{status:b.filter,plan:b.plan==='all'?null:b.plan,search:b.search,offset:b.offset}),client.billingHistory(mode)]);
   if(epoch!==ticket)throw new PilotError('Sessionen er ændret. Log ind igen.','AUTH');
-  b.summary=summary;b.plans=plans;b.rows=rows;
+  b.summary=summary;b.plans=plans;b.rows=rows;b.history=history;
+  if(!history.some(m=>m.month_start===b.historyMonth))b.historyMonth=history[0]?.month_start??null;
   if(!rows.length&&b.offset>0){b.offset=0;b.rows=await client.billingRows(mode,{status:b.filter,plan:b.plan==='all'?null:b.plan,search:b.search,offset:0})}
  }catch(err){
   if(err.code==='AUTH'||epoch!==ticket)throw err;
@@ -97,9 +98,9 @@ async function refreshBilling(){
   // content and re-load only live data. Otherwise never show stale money.
   if(b.mode==='test'){
    const settings=await client.billingSettings().catch(()=>null);
-   if(settings&&!settings.test_enabled){b.mode='live';b.filter='all';b.plan='all';b.search='';b.offset=0;b.pending=null;return refreshBilling()}
+   if(settings&&!settings.test_enabled){b.mode='live';b.filter='all';b.plan='all';b.search='';b.offset=0;b.pending=null;b.historyMonth=null;return refreshBilling()}
   }
-  b.summary=null;b.plans=[];b.rows=[];b.error='Betalingsoverblikket kunne ikke hentes. Opdatér siden for at prøve igen.';
+  b.summary=null;b.plans=[];b.rows=[];b.history=[];b.error='Betalingsoverblikket kunne ikke hentes. Opdatér siden for at prøve igen.';
  }
 }
 async function refresh(){
@@ -168,13 +169,18 @@ main.addEventListener('submit',ev=>{
  });
 });
 main.addEventListener('input',ev=>{if(ev.target.id==='operator-search'){state.search=ev.target.value;updateList()}});
-main.addEventListener('change',ev=>{if(ev.target.id==='operator-filter'){state.filter=ev.target.value;updateList()}});
+main.addEventListener('change',ev=>{
+ if(ev.target.id==='operator-filter'){state.filter=ev.target.value;updateList()}
+ if(ev.target.id==='billing-history-month'&&!state.busy&&state.billing.history.some(m=>m.month_start===ev.target.value)){
+  state.billing.historyMonth=ev.target.value;void run(async()=>{await refreshBilling();status('Månedshistorikken er opdateret.')});
+ }
+});
 main.addEventListener('click',ev=>{
  const btn=ev.target.closest('button');if(!btn||state.busy)return;
  if(btn.dataset.billingMode){
   const b=state.billing;if(btn.dataset.billingMode===b.mode||!['live','test'].includes(btn.dataset.billingMode))return;
   if(btn.dataset.billingMode==='test'&&!b.settings?.test_enabled)return;
-  b.mode=btn.dataset.billingMode;b.filter='all';b.plan='all';b.search='';b.offset=0;
+  b.mode=btn.dataset.billingMode;b.filter='all';b.plan='all';b.search='';b.offset=0;b.historyMonth=null;
   void run(async()=>{await refreshBilling();status('Betalingsoverblikket er opdateret.')});return;
  }
  if('billingPrev' in btn.dataset||'billingNext' in btn.dataset){

@@ -4,7 +4,10 @@ import {freshBilling,billingView} from './billing-ui.mjs';
 import {billingLabel} from './billing-model.mjs';
 import {REVIEW_LABELS,CHANGE_REASONS,REVOKE_REASONS,reviewLabel,reasonLabel} from './operator-model.mjs';
 
-const main=document.getElementById('operator-main'),client=createPilotClient();
+// The existing verified in-memory client is transferred after ordinary login.
+// Direct entry uses its own client. No password, token or user ID is passed via URL/storage.
+export function mountOperator({main,client=createPilotClient(),user=null}){
+ if(!main||main.id!=='operator-main')throw new Error('Missing operator portal.');
 const fresh=()=>({user:null,rows:[],counts:null,billing:freshBilling(),filter:'all',search:'',busy:false,message:'',isError:false});
 let state=fresh(),epoch=0;
 function reset(message='',isError=false){epoch++;state=fresh();state.message=message;state.isError=isError}
@@ -21,7 +24,7 @@ function loginView(){
  return '<div class="content operator-content"><div class="section-heading"><h1>Pilotadministration</h1><p>Gennemgå virksomhedsprofiler og deres prøveadgang.</p></div>'+
  '<section class="card pilot-auth"><h2>Administratorlogin</h2><p>Kun en særskilt autoriseret operatørkonto har adgang. En normal virksomhedskonto kan ikke godkende profiler.</p>'+
  '<form class="job-form" id="operator-login"><label class="field"><span>E-mail</span><input name="email" type="email" required maxlength="254" autocomplete="email"></label><label class="field"><span>Adgangskode</span><input name="password" type="password" required maxlength="200" autocomplete="current-password"></label><button class="button full" type="submit">Log ind som administrator</button></form>'+outputStatus()+'</section>'+
- '<div class="notice">Pilotadministration bruger en separat autorisation i databasen. Medlemskab tildeles manuelt af ejeren. Ingen rigtige kundedata, kortoplysninger eller mailudsendelser behandles her.</div><a class="button button-outline" href="./pilot.html">Tilbage til pilotkonto</a></div>';
+ '<div class="notice">Kun særskilt autoriserede administratorer har adgang til økonomi og virksomhedsgodkendelser.</div></div>';
 }
 function actionForms(row){
  const attr=' data-id="'+e(row.id)+'" ';
@@ -65,14 +68,14 @@ function updateList(){
 function dashboard(){
  const total=state.counts?Object.values(state.counts).reduce((a,b)=>a+b,0):null;
  const metric=(label,key)=>'<article class="card metric"><small>'+label+'</small><strong>'+ (state.counts?fullNumber(state.counts[key]):'—')+'</strong></article>';
- return '<div class="content operator-content"><div class="section-heading"><h1>Administratoroverblik</h1><p>Abonnementer, omsætning og godkendelser samlet ét sted.</p></div>'+outputStatus()+billingView(state.billing)+'<h2>Godkendelseskø</h2>'+
+ return '<div class="content operator-content"><div class="operator-heading"><div class="section-heading"><h1>Administratoroverblik</h1><p>Abonnementer, omsætning og godkendelser samlet ét sted.</p></div><div class="operator-session"><small>'+e(state.user.email)+'</small><button type="button" class="button button-outline" data-logout>Log ud</button></div></div>'+outputStatus()+billingView(state.billing)+'<h2>Godkendelseskø</h2>'+
  '<p>Gennemgå profilerne, før de får synlighed og prøveadgang.</p>'+
  '<div class="metrics pilot-metrics">'+metric('Afventer','pending')+metric('Aktiv prøveadgang','active')+metric('Ændringer ønsket','changes_requested')+'</div>'+
  '<div class="row"><small>'+(total===null?'Status ikke hentet':fullNumber(total)+' virksomhedsprofiler (egne profiler undtaget)')+'</small><button type="button" class="button button-outline" data-refresh>Opdater</button></div>'+
  '<div class="field-grid"><label class="field"><span>Status</span><select id="operator-filter"><option value="all">Alle statusser</option>'+Object.entries(REVIEW_LABELS).map(([k,v])=>'<option value="'+k+'" '+(state.filter===k?'selected':'')+'>'+e(v)+'</option>').join('')+'</select></label>'+
  '<label class="field"><span>Søg i køen</span><input id="operator-search" maxlength="160" placeholder="Virksomhedsnavn, CVR eller by" value="'+e(state.search)+'"></label></div>'+
  '<p class="status" id="operator-list-status"></p><div id="operator-list"></div>'+
- '<div class="pilot-account-footer"><small>'+e(state.user.email)+'</small><button type="button" class="button button-outline" data-logout>Log ud</button></div></div>';
+ '</div>';
 }
 function render(){main.innerHTML=state.user?dashboard():loginView();if(state.user)updateList()}
 async function refreshBilling(){
@@ -184,4 +187,34 @@ main.addEventListener('click',ev=>{
 document.querySelector('.skip')?.addEventListener('click',ev=>{ev.preventDefault();main.focus();main.scrollIntoView()});
 window.addEventListener('pagehide',()=>{client.clear();reset();render()});
 window.addEventListener('pageshow',ev=>{if(ev.persisted){client.clear();reset();render()}});
+if(user){
+ // Render no authenticated data before server authorization succeeds.
+ main.innerHTML='<div class="content operator-content"><p role="status" id="operator-status" class="status">Kontrollerer administratoradgang…</p></div>';
+ return run(async()=>{
+  try{state.user=user;await refresh();status('Administratoradgang bekræftet.')}
+  catch(err){await client.signOut();reset(err?.name==='PilotError'?err.message:'Login kunne ikke gennemføres.',true);render()}
+ });
+}
 render();
+}
+
+// Move within the same document, replacing its customer-facing shell. The
+// verified Auth session remains in memory and is checked by every privileged RPC.
+export function enterOperator({client,user}){
+ const shell=document.querySelector('.shell'),oldMain=document.getElementById('pilot-main'),skip=document.querySelector('.skip');
+ if(!shell||!oldMain||!skip)throw new Error('Pilot portal unavailable.');
+ const header=document.createElement('header');header.className='topbar operator-topbar';
+ header.innerHTML='<div class="topbar-main"><span class="brand"><span class="brand-icon" aria-hidden="true">◎</span><span>KundeRadar</span></span><span class="operator-brand-label">Administration</span></div>';
+ const strip=document.createElement('div');strip.className='preview-strip';strip.setAttribute('role','note');strip.textContent='Isoleret pilot · Kun godkendte administratorer · Ingen betalinger';
+ const main=document.createElement('main');main.id='operator-main';main.tabIndex=-1;
+ const footer=document.createElement('footer');footer.className='footer';footer.innerHTML='<span class="brand footer-brand">KundeRadar</span><small>Testmiljø · Administration</small>';
+ // A new main and skip link detach the ordinary portal's event listeners.
+ const newSkip=skip.cloneNode(false);newSkip.href='#operator-main';newSkip.textContent='Gå til indhold';skip.replaceWith(newSkip);
+ shell.replaceChildren(header,strip,main,footer);
+ document.title='Pilotadministration | KundeRadar';
+ history.replaceState(null,'','./operator.html');
+ window.scrollTo(0,0);
+ return mountOperator({main,client,user});
+}
+const direct=document.getElementById('operator-main');
+if(direct)mountOperator({main:direct});

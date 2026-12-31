@@ -55,6 +55,7 @@ try{
   if(path.endsWith('/kr_inquiry_contact_v1')){inquiryReads++;return reply(uid===firm&&approved&&inquiries.get(body.p_inquiry_id)?.status==='open'?[{phone:'11111111',email:'test@example.invalid'}]:[])}
   if(path.endsWith('/kr_close_inquiry_v1')){assert.equal(uid,customer);const i=inquiries.get(body.p_inquiry_id);if(i)i.status='closed';return reply(!!i)}
   if(path.endsWith('/kr_delete_closed_inquiry_v1')){assert.equal(uid,customer);const i=inquiries.get(body.p_inquiry_id);if(i?.status==='closed'){inquiries.delete(body.p_inquiry_id);return reply(true)}return reply(false)}
+  if(path.endsWith('/kr_pilot_account_route_v1'))return reply('account');
   if(path.endsWith('/kr_is_operator_v1'))return reply(false);
   if(path.endsWith('/kr_my_listing_review_v1'))return reply(uid===firm&&listing?[{review_status:approved?'active':'pending',reason_code:approved?'verified':null,reviewed_at:null}]:[]);
   if(path.endsWith('/kr_company_dashboard_v1'))return reply(uid===firm?[{listing_id:listing?.id??null,company_name:listing?.company_name??null,approved,active:approved,access_until:approved?'2099-12-01T00:00:00Z':null,relevant_jobs:approved?[...jobs.values()].filter(j=>j.status==='published').length:0}]:[]);

@@ -13,7 +13,7 @@ function clearTarget(){
  state.targetId=null;state.target=null;state.targetStatus='idle';state.inquiryDraft=null;state.inquiryPendingId=null;state.inquiryFingerprint=null;
  const url=new URL(location.href);url.searchParams.delete('firm');history.replaceState(null,'',url.pathname+url.search);
 }
-let renderEpoch=0;
+let renderEpoch=0,operatorTransferred=false;
 const opts=(values,selected)=>values.map(v=>'<option value="'+e(v)+'"'+(v===selected?' selected':'')+'>'+e(v)+'</option>').join('');
 const field=(label,name,control)=>'<label class="field"><span>'+label+'</span>'+control+'</label>';
 const input=(name,value='',type='text',extra='')=>'<input name="'+name+'" type="'+type+'" value="'+e(value)+'" '+extra+'>';
@@ -187,7 +187,17 @@ main.addEventListener('submit',ev=>{
   form.elements.password.value='';
   void run(async()=>{
    if(mode==='signup'){await client.signUp(d.email,d.password);state.mode='signin';message('Hvis e-mailen kan modtage pilotbekræftelse, er kontoen sendt til bekræftelse. Tjek e-mailen, og log ind bagefter.');return}
-   const u=await client.signIn(d.email,d.password);try{if(await client.isOperator()){await client.signOut();reset();message('Brug Pilotadministration til din administratorkonto.');render();return}const profile=await client.getProfile();state.user=u;state.profile=profile;if(profile)await refresh();message('Du er logget ind.')}catch(err){client.clear();state.user=null;state.profile=null;state.jobs=[];throw err}
+   const u=await client.signIn(d.email,d.password);try{
+    const route=await client.accountRoute();
+    if(route==='operator'){
+     const ticket=renderEpoch,{enterOperator}=await import('./operator-ui.mjs');
+     if(ticket!==renderEpoch||client.session()?.id!==u.id)throw new PilotError('Sessionen er ændret. Log ind igen.','AUTH');
+     operatorTransferred=true;reset();
+     try{await enterOperator({client,user:u})}catch(err){client.clear();location.replace('./operator.html')}
+     return;
+    }
+    const profile=await client.getProfile();state.user=u;state.profile=profile;if(profile)await refresh();message('Du er logget ind.');
+   }catch(err){client.clear();state.user=null;state.profile=null;state.jobs=[];throw err}
   });return
  }
  if(form.id==='profile-form'){
@@ -241,6 +251,6 @@ main.addEventListener('click',ev=>{
 // a URL fragment containing auth callback tokens. Use password login again.
 if(/(?:access_token|refresh_token|error_description|code)=/i.test(location.hash)){history.replaceState(null,'',location.pathname);message('Vend tilbage til login efter mailbekræftelse.')}
 document.querySelector('.skip')?.addEventListener('click',ev=>{ev.preventDefault();main.focus();main.scrollIntoView()});
-window.addEventListener('pagehide',()=>{client.clear();reset();render()});
-window.addEventListener('pageshow',ev=>{if(ev.persisted){client.clear();reset();render()}});
+window.addEventListener('pagehide',()=>{if(!operatorTransferred){client.clear();reset();render()}});
+window.addEventListener('pageshow',ev=>{if(ev.persisted&&!operatorTransferred){client.clear();reset();render()}});
 render();

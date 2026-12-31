@@ -7,7 +7,7 @@ const origin='https://vnsjcvjmrjzgyxnwauxk.supabase.co';
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||chromium.executablePath(),headless:true,args:['--no-sandbox']});
 const admin='10000000-0000-4000-8000-000000000088',ordinary='10000000-0000-4000-8000-000000000089';
 const item={id:'20000000-0000-4000-8000-000000000088',review_version:'30000000-0000-4000-8000-000000000088',company_name:'Fiktiv Tømrer',cvr:'00000000',industry:'Tømrer',work_type:'Montering',description:'En fiktiv virksomhed',city:'Testby',region:'Midtjylland',contact_email:'test@example.invalid',phone:'11111111',website:'',postal_code:'7500',hourly_price_dkk_incl_vat:475,public_contact_consent:true,approved:false,subscription_until:null,created_at:'2026-12-29T00:00:00Z',review_status:'pending',reason_code:null,reviewed_at:null};
-let enabled=true,queueReads=0,staleOnce=true,customerMode=false,simStatus='not_paying',simPlan=null,simReceived=0;const decisions=[],billingActions=[];
+let enabled=true,queueReads=0,tokenCalls=0,profileReads=0,staleOnce=true,customerMode=false,simStatus='not_paying',simPlan=null,simReceived=0;const decisions=[],billingActions=[];
 const billingPlans=[{code:'intro',name:'Introduktion',monthly_price_ore:29900,launch_available:true},{code:'basis',name:'Basis',monthly_price_ore:19900,launch_available:false},{code:'pro',name:'Pro',monthly_price_ore:39900,launch_available:false},{code:'business',name:'Business',monthly_price_ore:79900,launch_available:false}];
 const identity='31000000-0000-4000-8000-000000000088';
 
@@ -22,9 +22,11 @@ try{
   if(m==='OPTIONS')return route.fulfill({status:200,headers});
   const body=req.postDataJSON?.()||null,auth=req.headers().authorization,uid=auth==='Bearer synthetic-admin-token-123456789'?admin:auth==='Bearer synthetic-company-token-123456789'?ordinary:null;
   const reply=(data,status=200)=>route.fulfill({status,headers,contentType:'application/json',body:status===204?'':JSON.stringify(data)});
-  if(path==='/auth/v1/token')return reply({access_token:body.email.startsWith('admin')?'synthetic-admin-token-123456789':'synthetic-company-token-123456789',expires_in:3600});
+  if(path==='/auth/v1/token'){tokenCalls++;return reply({access_token:body.email.startsWith('admin')?'synthetic-admin-token-123456789':'synthetic-company-token-123456789',expires_in:3600})}
   if(path==='/auth/v1/user')return reply({id:uid,email:uid===admin?'admin@example.invalid':'firma@example.invalid',email_confirmed_at:'2026-12-29T00:00:00Z'});
   if(path==='/auth/v1/logout')return reply(null,204);
+  if(path.endsWith('/kr_pilot_account_route_v1'))return reply(uid===admin?'operator':'account');
+  if(path.endsWith('/kr_profiles')){profileReads++;return reply([])}
   if(path.endsWith('/kr_is_operator_v1'))return reply(uid===admin&&enabled);
   if(uid!==admin||!enabled)return reply({},403);
   if(path.endsWith('/kr_billing_settings_v1'))return reply([{customer_mode:customerMode,processor_connected:false,test_enabled:!customerMode}]);
@@ -72,7 +74,22 @@ try{
  const attest=async()=>{for(const n of ['cvr','contact','branch','confirm'])await page.locator('form[data-action=approve] [name='+n+']').check()};
  await page.goto(base+'operator.html');await login('firma@example.invalid');
  await page.getByText('Kontoen har ikke administratoradgang.',{exact:false}).waitFor();assert.equal(queueReads,0);
- await login('admin@example.invalid');await page.getByRole('heading',{name:'Administratoroverblik'}).waitFor();
+ // The ordinary login must transfer the verified session, even on an inquiry URL.
+ const commonLogin=async()=>{
+  await page.goto(base+'pilot.html?firm='+item.id);
+  await page.getByRole('heading',{name:'Log ind på KundeRadar'}).waitFor();
+  await page.locator('#auth-form [name=email]').fill('admin@example.invalid');
+  await page.locator('#auth-form [name=password]').fill('fictional-test-password');
+  await page.locator('#auth-form button[type=submit]').click();
+ };
+ const beforeTokenCalls=tokenCalls;
+ await commonLogin();await page.getByRole('heading',{name:'Administratoroverblik'}).waitFor();
+ assert.equal(tokenCalls,beforeTokenCalls+1,'only one login');assert.equal(profileReads,0,'no ordinary profile lookup');
+ assert.equal(page.url(),base+'operator.html');assert.equal(await page.locator('#pilot-main').count(),0);
+ assert.equal(await page.locator('.navigation, .footer-admin, a[href*="index.html"], a[href*="pilot.html"]').count(),0,'no customer navigation');
+ assert.equal(await page.getByRole('button',{name:'Log ud'}).count(),1);
+ assert.deepEqual(await page.evaluate(()=>({local:localStorage.length,session:sessionStorage.length})),{local:0,session:0});
+
  assert.equal(await page.locator('.pilot-metrics .metric').first().locator('strong').innerText(),'1');
  assert.equal(await page.locator('.billing-metrics .metric').first().locator('strong').innerText(),'0');
  await page.getByRole('button',{name:'Simulerede betalinger'}).click();await page.getByText('TESTDATA · Ingen rigtige penge',{exact:true}).waitFor();
@@ -111,8 +128,19 @@ try{
  await page.getByRole('button',{name:'Træk godkendelse tilbage'}).click();await page.getByText('Beslutning registreret: Godkendelse trukket tilbage.',{exact:true}).waitFor();
  for(const width of [320,768,1440]){await page.setViewportSize({width,height:900});await overflow()}
  const stored=await page.evaluate(()=>({local:localStorage.length,session:sessionStorage.length}));assert.deepEqual(stored,{local:0,session:0});
+ // Logout and reload both remove the authenticated dashboard.
+ await page.getByRole('button',{name:'Log ud'}).click();await page.getByRole('heading',{name:'Administratorlogin'}).waitFor();
+ assert.equal(await page.locator('.billing-section').count(),0);
+ await login('admin@example.invalid');await page.getByRole('heading',{name:'Administratoroverblik'}).waitFor();
+ await page.reload();await page.getByRole('heading',{name:'Administratorlogin'}).waitFor();assert.equal(await page.locator('.billing-section').count(),0);
+ await login('admin@example.invalid');await page.getByRole('heading',{name:'Administratoroverblik'}).waitFor();
  enabled=false;await page.getByRole('button',{name:'Opdater'}).click();await page.getByText('Kontoen har ikke administratoradgang.',{exact:false}).waitFor();
- assert.equal(await page.locator('.operator-profile').count(),0);assert.deepEqual(errors,[]);
- console.log('Operator browser flow: denied ordinary account, one-page billing, simulation, cancellation, live isolation, customer-mode lock, queue/counts, checks, changes, stale revision, approval, revoke, membership disabled. Mock API only.');
+ assert.equal(await page.locator('.operator-profile').count(),0);
+ // Disabled administrator remains an admin-only account: no customer onboarding, no privileged data.
+ const beforeQueue=queueReads;await commonLogin();await page.getByText('Kontoen har ikke administratoradgang.',{exact:false}).waitFor();
+ assert.equal(page.url(),base+'operator.html');assert.equal(queueReads,beforeQueue);assert.equal(profileReads,0);
+ assert.equal(await page.locator('#profile-form, .billing-section, .navigation').count(),0);
+ assert.deepEqual(errors,[]);
+ console.log('Operator browser flow: single common login, admin-only shell, no profile, logout and reload, disabled reserved role, denied ordinary account, one-page billing, simulation, cancellation, live isolation, customer-mode lock, queue/counts, checks, changes, stale revision, approval, revoke, membership disabled. Mock API only.');
  await context.close();
 }finally{await browser.close()}

@@ -160,6 +160,7 @@ export function createPilotClient({fetcher=globalThis.fetch,now=()=>Date.now()}=
  return {billingSettings:async()=>normalizeBillingSettings(one(await rpc('kr_billing_settings_v1'))),
   billingSummary:async mode=>normalizeBillingSummary(one(await rpc('kr_billing_summary_v1',{p_mode:billingMode(mode)}))),
   billingPlans:async mode=>normalizeBillingPlans(await rpc('kr_billing_plans_v1',{p_mode:billingMode(mode)})),billingRows,billingTestAction,
+  accountRoute:async()=>{const route=await rpc('kr_pilot_account_route_v1');if(!['operator','account'].includes(route))throw new PilotError('Kontotypen kunne ikke bekræftes. Prøv at logge ind igen.','AUTH');return route},
   isOperator:async()=>(await rpc('kr_is_operator_v1'))===true,
   operatorQueue:async()=>normalizeQueue(await rpc('kr_operator_queue_v1')),operatorCounts:async()=>normalizeCounts(await rpc('kr_operator_counts_v1')),
   listingReview:async()=>one(await rpc('kr_my_listing_review_v1')),decideReview,

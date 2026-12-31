@@ -242,3 +242,12 @@ strong {font-weight:680}
 .billing-action{padding:10px;border:1px solid var(--border);border-radius:var(--radius)}
 @media(min-width:850px){.billing-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:420px){.billing-plan-grid{grid-template-columns:1fr}.billing-row-facts{grid-template-columns:1fr}.billing-metrics .metric strong{font-size:19px}}
+
+/* Single-purpose administration: no marketplace navigation. */
+.operator-topbar .topbar-main{margin-bottom:0}
+.operator-brand-label{font-size:.875rem;font-weight:650;color:#dbe8f2;text-align:right}
+.operator-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.operator-heading .section-heading{flex:1;min-width:0}
+.operator-session{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap;max-width:100%}
+.operator-session small{overflow-wrap:anywhere;min-width:0}
+@media(max-width:600px){.operator-heading{flex-direction:column;gap:8px}.operator-session{width:100%;justify-content:space-between}}

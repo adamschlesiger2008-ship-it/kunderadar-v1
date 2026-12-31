@@ -56,3 +56,16 @@ test('verified identity is required and failed login never keeps a token',async(
 });
 
 test('email signup is gated until exact redirect configuration is verified',async()=>{let calls=0;const cli=createPilotClient({fetcher:async()=>{calls++;return response({})}});await assert.rejects(cli.signUp('test@example.invalid','synthetic-password'),/afventer/);assert.equal(calls,0)});
+
+test('account destination is authenticated and fails closed on unknown server response',async()=>{
+ let route='operator';const cli=createPilotClient({fetcher:async(url,params)=>{
+  const u=new URL(url);
+  if(u.pathname.endsWith('/token'))return response({access_token:token,expires_in:60});
+  if(u.pathname.endsWith('/user'))return response({id,email:'test@example.invalid',email_confirmed_at:'2026-12-29T00:00:00Z'});
+  assert.equal(u.pathname,'/rest/v1/rpc/kr_pilot_account_route_v1');assert.equal(params.headers.Authorization,'Bearer '+token);assert.equal(params.body,'{}');return response(route);
+ }});
+ await assert.rejects(cli.accountRoute(),/Log ind igen/);
+ await cli.signIn('test@example.invalid','synthetic-password');assert.equal(await cli.accountRoute(),'operator');
+ route='account';assert.equal(await cli.accountRoute(),'account');route=null;
+ await assert.rejects(cli.accountRoute(),/Kontotypen/);
+});

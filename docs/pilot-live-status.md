@@ -91,3 +91,16 @@ Simulerede betalinger er kun tilgængelige i intern test. Ejeren aktiverer
 skjuler testvisningen og afviser alle testopslag og testhandlinger.
 [Billingvejledning og go-live-kontrol](pilot-billing-overview.md).
 Alle live SQL-rolletests for migrationen er bestået og rullet tilbage.
+
+## Én administratorindgang (31. december 2026)
+Migration 011 reserverer alle operatørkonti (også deaktiverede) til
+administrationsportalen og forhindrer oprettelse af almindelige profiler via API.
+Den fælles pilotlogin-side henter kontoens destination fra serveren efter
+bekræftet login. Ved administratorlogin udskiftes kundeportalen i samme
+dokument med den særskilte administrationsside; URL bliver `operator.html`.
+Ingen ny loginrunde, token i URL eller persistent browserlagring. Kundemenuen,
+priser, virksomhedskonto og forside-links er fjernet fra adminvisningen.
+Log ud er placeret øverst. Et genindlæst dokument kræver stadig login.
+Deaktiverede administratorer får ingen data og bliver ikke sendt til almindelig
+profiloprettelse. Anonyme besøgende har ikke adgang til administrative RPC'er.
+Ingen produktionsændring eller betaling. Live SQL-rolletests er bestået.

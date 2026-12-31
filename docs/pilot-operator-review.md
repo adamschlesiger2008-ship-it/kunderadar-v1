@@ -72,3 +72,13 @@ Endelig manuel test med autoriseret konto kræves før brug af rigtige data.
 Privilegier er afgrænset til smalle serverfunktioner. Medlemskab og
 beslutningshistorik er private tabeller, ingen almindelig API-rolle har
 direkte adgang. Ingen hardkodet operatør, hemmelig nøgle eller betalingsdata.
+
+## Fælles login
+Med migration 011 kan administratoren også logge ind på `redesign/pilot.html`.
+Et serverkald bestemmer kontodestinationen ud fra den private operatørmedlemsliste
+(ikke e-mail eller brugerredigerbare metadata). En aktiv administrator kommer
+straks til den dedikerede `operator.html`-visning uden kundemenu, uden at logge
+ind igen og uden at få en kundeprofil. Ved logout eller genindlæsning ryddes den
+lokale session. Deaktivering spærrer fortsat for administrative data og for
+oprettelse af en almindelig profil fra den reserverede administratorkonto.
+Brug separat ordinær konto til egentlige kunde- eller virksomhedstest.

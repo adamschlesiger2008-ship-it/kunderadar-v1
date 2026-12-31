@@ -240,7 +240,7 @@ function clearSelection({removeDraft=false}={}){
  if(removeDraft&&state.selectedThread)state.messageDrafts.delete(state.selectedThread);
  state.selectedThread=null;state.threadMessages=null;state.hasOlderMessages=false;state.scrollMessages=false;
 }
-function clearInbox(){clearSelection();state.messageThreads=null;state.messageDrafts.clear()}
+function clearInbox(){++inboxEpoch;clearSelection();state.messageThreads=null;state.messageDrafts.clear()}
 async function inboxRows(){
  try{return await client.messageInbox()}catch(err){if(err.code==='AUTH')throw err;return null}
 }
@@ -253,10 +253,11 @@ function adoptInbox(rows){
  }else{state.threadMessages=null;state.hasOlderMessages=false}
 }
 async function loadInbox({reloadSelection=false}={}){
- ++inboxEpoch;
+ const version=++inboxEpoch;
  if(state.profile?.account_type==='company'&&!state.overview?.active){clearInbox();return}
  const ticket=renderEpoch,rows=await inboxRows();
  if(ticket!==renderEpoch)throw new PilotError('Sessionen er ændret. Log ind igen.','AUTH');
+ if(version!==inboxEpoch||state.profile?.account_type==='company'&&!state.overview?.active)return;
  adoptInbox(rows);
  if(reloadSelection&&rows&&state.selectedThread&&activeMessageTab())await loadSelectedThread();
 }
@@ -267,7 +268,8 @@ async function loadSelectedThread({older=false}={}){
  if(older&&!before)return;
  let page;
  try{page=await client.messagePage(id,before)}catch(err){if(ticket===renderEpoch){state.threadMessages=null;state.hasOlderMessages=false;await loadInbox()}throw err}
- if(ticket!==renderEpoch||id!==state.selectedThread)throw new PilotError('Sessionen er ændret. Log ind igen.','AUTH');
+ if(ticket!==renderEpoch)throw new PilotError('Sessionen er ændret. Log ind igen.','AUTH');
+ if(id!==state.selectedThread)return;
  state.threadMessages=older?mergeMessagePages(state.threadMessages||[],page):page;
  state.hasOlderMessages=page.length===MESSAGE_PAGE_SIZE;
  // Mark only messages that were loaded and displayed in a visible conversation.
@@ -277,7 +279,8 @@ async function loadSelectedThread({older=false}={}){
  if(unread.length&&!document.hidden&&activeMessageTab()){
   try{await client.markMessagesRead(id,unread)}
   catch(err){if(err.code==='AUTH')throw err;await loadInbox();throw new PilotError('Beskederne blev hentet, men læsestatus kunne ikke bekræftes. Opdatér indbakken.')}
-  if(ticket!==renderEpoch||state.selectedThread!==id)throw new PilotError('Sessionen er ændret. Log ind igen.','AUTH');
+  if(ticket!==renderEpoch)throw new PilotError('Sessionen er ændret. Log ind igen.','AUTH');
+  if(id!==state.selectedThread)return;
   const ids=new Set(unread);state.threadMessages=state.threadMessages.map(m=>ids.has(m.message_id)?{...m,unread:false}:m);
   await loadInbox();
  }
@@ -290,7 +293,7 @@ async function pollInbox(){
  pollingInbox=true;const ticket=renderEpoch,version=inboxEpoch,old=state.messageThreads;
  try{
   const rows=await inboxRows();
-  if(ticket!==renderEpoch||version!==inboxEpoch||state.busy||!state.user||document.hidden)return;
+  if(ticket!==renderEpoch||version!==inboxEpoch||state.busy||!state.user||document.hidden||(state.profile?.account_type==='company'&&!state.overview?.active))return;
   const previousSelection=state.selectedThread;
   const changed=JSON.stringify(old)!==JSON.stringify(rows);
   adoptInbox(rows);

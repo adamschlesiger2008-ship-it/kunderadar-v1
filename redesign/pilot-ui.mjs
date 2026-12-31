@@ -33,22 +33,31 @@ function reset({keepMessage=false}={}){
  state=initialState();state.error=message;
 }
 function authPage(){
- const register=PILOT_SIGNUP_ENABLED&&state.mode==='signup';
- return '<div class="content pilot-content"><div class="section-heading"><h1>'+ (register?'Opret pilotkonto':'Log ind på KundeRadar')+'</h1><p>Afprøv konti og opgaver i et separat testmiljø, uden at ændre den eksisterende hjemmeside.</p></div>'+
- (state.targetId?'<div class="notice"><strong>Direkte tilbudsforespørgsel</strong><p>Log ind som privatkunde for at se den valgte virksomhed og sende en forespørgsel kun til den.</p></div>':'')+
- '<section class="card pilot-auth"><div class="mode-control" aria-label="Kontoadgang"><button type="button" class="button" data-mode="signin" aria-pressed="'+(!register)+'">Log ind</button><button type="button" class="button" data-mode="signup" aria-pressed="'+register+'" '+(PILOT_SIGNUP_ENABLED?'':'disabled')+'>Opret konto</button></div>'+
+ const invited=state.mode==='invite',register=PILOT_SIGNUP_ENABLED&&state.mode==='signup';
+ const title=invited?'Aktivér virksomhedsinvitation':register?'Opret pilotkonto':'Log ind på KundeRadar';
+ const authForm=invited?'<form class="job-form" id="invite-activate-form">'+
+ field('Inviteret e-mail','email',input('email','','email','required maxlength="254" autocomplete="email" placeholder="E-mailen fra invitationen"'))+
+ field('Engangskode','code',input('code','','password','required maxlength="60" autocomplete="off" spellcheck="false" placeholder="KR-…"'))+
+ field('Vælg adgangskode','password',input('password','','password','required minlength="12" maxlength="72" autocomplete="new-password"'))+
+ field('Gentag adgangskode','passwordConfirm',input('passwordConfirm','','password','required minlength="12" maxlength="72" autocomplete="new-password"'))+
+ '<p class="small pilot-hint">Brug mindst 12 tegn og en unik adgangskode. Koden skal være sendt direkte til den inviterede e-mailadresse. Der sendes ingen automatisk mail, og der opkræves ingen penge.</p><button class="button full" type="submit">Aktivér invitation</button></form>'+
+ '<p class="small">Har du allerede en bekræftet pilotkonto? Log ind, og indløs koden på kontooprettelsessiden.</p>':
  '<form class="job-form" id="auth-form">'+
  field('E-mail','email',input('email','','email','required maxlength="254" autocomplete="email" placeholder="din e-mail"'))+
  field('Adgangskode','password',input('password','','password','required '+(register?'minlength="12" autocomplete="new-password"':'autocomplete="current-password"')+' maxlength="200"'))+
- (register?'<p class="small pilot-hint">Brug en separat prøveadgangskode på mindst 12 tegn. Supabase-standardmail er kun beregnet til organisationens team. Bekræft e-mailen, og vend derefter tilbage til Log ind.</p>':'')+
- '<button class="button full" type="submit">'+(register?'Opret pilotkonto':'Log ind')+'</button></form>'+statusText(state)+(PILOT_SIGNUP_ENABLED?'':'<p class="small pilot-hint">Mailoprettelse afventer loginopsætning. Administratoren kan oprette en bekræftet testkonto uden e-mailudsendelse.</p>')+'</section><div class="notice">Cloudflare-koden beskytter hjemmesidens preview. Pilotkontoen er et separat login i den nye database. Login gemmes ikke, når du genindlæser siden.</div></div>';
+ (register?'<p class="small pilot-hint">Brug en separat prøveadgangskode på mindst 12 tegn. Bekræft e-mailen, og vend derefter tilbage til Log ind.</p>':'')+
+ '<button class="button full" type="submit">'+(register?'Opret pilotkonto':'Log ind')+'</button></form>';
+ return '<div class="content pilot-content"><div class="section-heading"><h1>'+title+'</h1><p>'+ (invited?'Aktivér din personlige invitation til den lukkede virksomhedspilot.':'Log ind på din pilotkonto. Nye virksomhedskonti kræver en invitation.')+'</p></div>'+
+ (state.targetId?'<div class="notice"><strong>Direkte tilbudsforespørgsel</strong><p>Log ind som privatkunde for at se den valgte virksomhed og sende en forespørgsel kun til den.</p></div>':'')+
+ '<section class="card pilot-auth"><div class="mode-control invite-modes" aria-label="Kontoadgang"><button type="button" class="button" data-mode="signin" aria-pressed="'+(!register&&!invited)+'">Log ind</button><button type="button" class="button" data-mode="invite" aria-pressed="'+invited+'">Brug invitation</button>'+(PILOT_SIGNUP_ENABLED?'<button type="button" class="button" data-mode="signup" aria-pressed="'+register+'">Opret privatkonto</button>':'')+'</div>'+
+ authForm+statusText(state)+'</section><div class="notice">Cloudflare-koden beskytter hjemmesidens preview. Pilotkontoen er et separat login i den nye database. Login gemmes ikke, når du genindlæser siden.</div></div>';
 }
 function onboarding(){
- return '<div class="content pilot-content"><div class="section-heading"><h1>Hvilken konto vil du oprette?</h1><p>Kontotypen bestemmer, hvilke muligheder du får. Vælg den rigtige testrolle, da typen ikke kan ændres fra browseren.</p></div>'+
- '<form class="card job-form" id="profile-form">'+field('Visningsnavn','display_name',input('display_name','','text','required minlength="2" maxlength="160" placeholder="Fiktivt testnavn"'))+
- '<label class="pilot-choice"><input type="radio" name="account_type" value="person" checked required><span><strong>Privatkunde</strong><small>Opret og luk egne opgaver og direkte forespørgsler.</small></span></label>'+
- '<label class="pilot-choice"><input type="radio" name="account_type" value="company"><span><strong>Virksomhed</strong><small>Opret en profil og se relevante kundeopgaver efter manuel godkendelse.</small></span></label>'+
- '<button class="button full" type="submit">Opret profil</button></form>'+statusText(state)+accountFooter()+'</div>';
+ return '<div class="content pilot-content"><div class="section-heading"><h1>Hvilken konto vil du oprette?</h1><p>Kontotypen bestemmer, hvilke muligheder du får. Den kan ikke ændres fra browseren.</p></div>'+
+ '<section class="card"><h2>Privatkunde</h2><p>Opret og luk egne opgaver og direkte forespørgsler.</p><form class="job-form" id="profile-form">'+field('Visningsnavn','display_name',input('display_name','','text','required minlength="2" maxlength="160" placeholder="Fiktivt testnavn"'))+
+ '<input type="hidden" name="account_type" value="person"><button class="button full" type="submit">Opret privatprofil</button></form></section>'+
+ '<section class="card"><h2>Virksomhed med invitation</h2><p>Indsæt engangskoden, der er sendt til din bekræftede e-mail. Der oprettes en virksomhedsprofil; du skal fortsat udfylde og have godkendt dine virksomhedsoplysninger.</p>'+
+ '<form class="job-form" id="invite-redeem-form">'+field('Engangskode','code',input('code','','password','required maxlength="60" autocomplete="off" spellcheck="false" placeholder="KR-…"'))+'<button class="button full" type="submit">Indløs invitation</button></form></section>'+statusText(state)+accountFooter()+'</div>';
 }
 function accountFooter(){return '<div class="pilot-account-footer"><small>'+e(state.user?.email||'')+'</small><button class="button button-outline" data-signout type="button">Log ud</button></div>'}
 function inquiryForm(){
@@ -248,6 +257,23 @@ main.addEventListener('input',ev=>{
 main.addEventListener('submit',ev=>{
  ev.preventDefault();const form=ev.target;if(!(form instanceof HTMLFormElement)||state.busy||!sessionUsable())return;
  const d=formData(form);
+ if(form.id==='invite-activate-form'){
+  form.elements.code.value='';form.elements.password.value='';form.elements.passwordConfirm.value='';
+  void run(async()=>{
+   const result=await client.activateCompanyInvite({email:d.email,code:d.code,password:d.password,passwordConfirm:d.passwordConfirm});
+   state.mode='signin';
+   message(result==='created'?'Virksomhedskontoen er oprettet. Log ind med din e-mail og den adgangskode, du valgte.':result==='existing'?'Der findes allerede en konto til invitationen. Log ind med den eksisterende adgangskode, og indløs koden.':'Log ind med den valgte adgangskode. Hvis kontoen mangler en virksomhedsprofil, indløs invitationskoden efter login.');
+  });return;
+ }
+ if(form.id==='invite-redeem-form'){
+  form.elements.code.value='';
+  if(!state.user||state.profile)return;
+  void run(async()=>{
+   await client.redeemCompanyInvite(d.code);const profile=await client.getProfile();
+   if(profile?.account_type!=='company')throw new PilotError('Virksomhedskontoen kunne ikke bekræftes. Log ind igen.','AUTH');
+   state.profile=profile;await refresh();message('Invitationen er indløst. Udfyld din virksomhedsprofil.');
+  });return;
+ }
  if(form.id==='auth-form'){
   const mode=state.mode;
   // Remove password from DOM immediately; do not retain in render state.
@@ -310,7 +336,7 @@ main.addEventListener('submit',ev=>{
 });
 main.addEventListener('click',ev=>{
  const btn=ev.target.closest('button');if(!btn||state.busy||!sessionUsable())return;
- if(btn.dataset.mode){state.mode=btn.dataset.mode;message('');render();return}
+ if(btn.dataset.mode){if(['signin','invite'].includes(btn.dataset.mode)||PILOT_SIGNUP_ENABLED&&btn.dataset.mode==='signup'){state.mode=btn.dataset.mode;message('');render()}return}
  if('signout' in btn.dataset){const close=client.signOut();reset();message('Du er logget ud.');render();const ticket=renderEpoch;void close.then(ok=>{if(!ok&&ticket===renderEpoch&&!state.user){message('Du er logget ud på denne side. Serverens logout kunne ikke bekræftes.');updateStatus()}});return}
  if(btn.dataset.companyTab&&state.profile?.account_type==='company'){
   const tab=btn.dataset.companyTab;if(!Object.hasOwn(COMPANY_TABS,tab)||tab===state.companyTab)return;

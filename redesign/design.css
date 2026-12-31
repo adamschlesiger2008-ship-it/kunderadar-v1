@@ -333,3 +333,24 @@ strong {font-weight:680}
  .company-facts{grid-template-columns:1fr}
 }
 @media(max-width:360px){.lead-stage-form{grid-template-columns:1fr}.company-nav-item{font-size:12px;padding:8px 3px}}
+
+/* Closed pilot invitation management and redemption. */
+.invite-modes .button{flex:1}
+.operator-invites{display:grid;gap:14px}
+.operator-invites .row{align-items:flex-start}
+.operator-invites h2{font-size:clamp(19px,3vw,23px)}
+.operator-invites p{font-size:14px;margin-top:3px}
+.invite-create{border-top:1px solid var(--border);padding-top:14px}
+.invite-create>.button{justify-self:start}
+.invite-list{display:grid;gap:8px}
+.invite-row{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;border:1px solid var(--border);border-radius:9px;padding:12px}
+.invite-row>div:first-child{display:grid;gap:3px;min-width:0;flex:1;overflow-wrap:anywhere}
+.invite-row .pill{white-space:normal;text-align:center}
+.invite-pill[data-invite-status="accepted"]{background:#e2f5e8;color:#146538}
+.invite-pill[data-invite-status="pending"],.invite-pill[data-invite-status="in_progress"]{background:#fff3dc;color:#79510b}
+.invite-pill[data-invite-status="revoked"],.invite-pill[data-invite-status="expired"]{background:#edf1f5;color:#465363}
+.invite-confirm{display:flex;gap:8px;align-items:center;flex-wrap:wrap;width:100%;border-top:1px solid var(--border);padding-top:8px}
+.invite-secret{display:grid;gap:8px}
+.invite-secret input{font-family:ui-monospace,monospace;font-size:13px;width:100%;min-width:0}
+.invite-share-url{overflow-wrap:anywhere}
+@media(max-width:420px){.invite-row>div:first-child{flex-basis:100%}}

@@ -111,3 +111,26 @@ test('company workspace sends only own scoped stage and live subscription reques
  assert.equal(await cli.setLeadStage('job',jobId,'quote_sent'),'quote_sent');
  assert.deepEqual(calls.filter(c=>c.path.includes('/rest/v1')).map(c=>c.body),[{},{},{p_kind:'job',p_source_id:jobId,p_stage:'quote_sent'}]);
 });
+
+test('invitation client only sends code to fixed activation endpoint, hash to authenticated RPC and never keeps a session',async()=>{
+ const code='KR-'+'A'.repeat(48),hash='c'.repeat(64),inviteId='40000000-0000-4000-8000-000000000001';const calls=[];
+ const cli=createPilotClient({fetcher:async(url,params)=>{
+  const path=new URL(url).pathname,body=params.body?JSON.parse(params.body):null;calls.push({path,body,auth:params.headers.Authorization});
+  if(path.endsWith('/kr-pilot-invite'))return response({status:'created'});
+  if(path.endsWith('/token'))return response({access_token:token,expires_in:3600});
+  if(path.endsWith('/user'))return response({id,email:'admin@example.invalid',email_confirmed_at:'2026-12-29T00:00:00Z'});
+  if(path.endsWith('/kr_operator_create_invite_v1'))return response(inviteId);
+  if(path.endsWith('/kr_operator_invites_v1'))return response([]);
+  if(path.endsWith('/kr_operator_revoke_invite_v1'))return response(true);
+  if(path.endsWith('/kr_company_redeem_invite_v1'))return response(true);
+  throw Error(path);
+ }});
+ assert.equal(await cli.activateCompanyInvite({email:'firma@example.invalid',code,password:'synthetic-passphrase'}),'created');
+ assert.equal(cli.session(),null);assert.equal(calls[0].auth,undefined);assert.deepEqual(calls[0].body,{email:'firma@example.invalid',code,password:'synthetic-passphrase'});
+ await cli.signIn('admin@example.invalid','synthetic-password');
+ await assert.rejects(cli.createProfile('company','Fiktiv'),/invitation/);
+ assert.equal(await cli.createOperatorInvite({id:inviteId,hash,code,email:'firma@example.invalid',companyName:'Fiktiv',deliveryConfirmed:true}),inviteId);
+ assert.deepEqual(await cli.operatorInvites(),[]);assert.equal(await cli.revokeOperatorInvite(inviteId),true);assert.equal(await cli.redeemCompanyInvite(code),true);
+ assert.equal(calls.filter(c=>c.path.endsWith('/kr_operator_create_invite_v1'))[0].body.p_code_hash,hash);
+ assert.ok(!JSON.stringify(calls.filter(c=>c.path.includes('/rest/v1'))).includes(code));
+});

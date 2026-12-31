@@ -145,3 +145,15 @@ serveren, aldrig testdata eller udbydernøgler. Den planlagte introduktionspris
 vises inkl. angivelse af ekskl. moms. Ingen køb, opsigelser, kort eller betalinger
 kan udføres. Prøveadgang og registreret betalingsperiode er adskilt;
 betalingsudbyderen er fortsat ikke tilkoblet. Ingen ændring af produktionen.
+
+## Lukket pilotinvitation (31. december 2026)
+Migration 015 og Edge Function kr-pilot-invite implementerer e-mailbundne
+engangsinvitationer til virksomheder, syv dages gyldighed og maksimal 20
+åbne invitationer. Koden genereres lokalt og kun hash gemmes; ingen mail
+sendes automatisk. Den særskilte operator-side kan oprette, vise én gang
+og tilbagekalde ubrugte invitationer. Virksomheden vælger egen adgangskode
+og får konto/profil, men ikke godkendelse eller betaling. Eksisterende
+bekræftede konti uden profil kan indløse koden efter login. Brug kun den
+lukkede pilot og lever koden direkte til den præcise e-mailadresse.
+Cloudflare Access, faktisk kontoaktivering og kontogendannelse skal
+verificeres før eksterne testvirksomheder. Se pilot-invitations.md.

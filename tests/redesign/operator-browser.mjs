@@ -1,4 +1,5 @@
 import {createRequire} from 'node:module';
+import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 const {chromium}=createRequire(import.meta.url)('playwright');
@@ -7,7 +8,7 @@ const origin='https://vnsjcvjmrjzgyxnwauxk.supabase.co';
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||chromium.executablePath(),headless:true,args:['--no-sandbox']});
 const admin='10000000-0000-4000-8000-000000000088',ordinary='10000000-0000-4000-8000-000000000089';
 const item={id:'20000000-0000-4000-8000-000000000088',review_version:'30000000-0000-4000-8000-000000000088',company_name:'Fiktiv Tømrer',cvr:'00000000',industry:'Tømrer',work_type:'Montering',description:'En fiktiv virksomhed',city:'Testby',region:'Midtjylland',contact_email:'test@example.invalid',phone:'11111111',website:'',postal_code:'7500',hourly_price_dkk_incl_vat:475,public_contact_consent:true,approved:false,subscription_until:null,created_at:'2026-12-29T00:00:00Z',review_status:'pending',reason_code:null,reviewed_at:null};
-let enabled=true,queueReads=0,tokenCalls=0,profileReads=0,staleOnce=true,customerMode=false,simStatus='not_paying',simPlan=null,simReceived=0;const decisions=[],billingActions=[];
+let enabled=true,queueReads=0,tokenCalls=0,profileReads=0,staleOnce=true,customerMode=false,simStatus='not_paying',simPlan=null,simReceived=0;const decisions=[],billingActions=[],inviteRows=[],inviteWrites=[];let inviteReads=0;
 const billingPlans=[{code:'intro',name:'Introduktion',monthly_price_ore:29900,launch_available:true},{code:'basis',name:'Basis',monthly_price_ore:19900,launch_available:false},{code:'pro',name:'Pro',monthly_price_ore:39900,launch_available:false},{code:'business',name:'Business',monthly_price_ore:79900,launch_available:false}];
 let mfaRequired=false,verifiedFactor=false,pendingFactor=false;
 const factorId='32000000-0000-4000-8000-000000000088',challengeId='33000000-0000-4000-8000-000000000088',setupSecret='JBSWY3DPEHPK3PXP';
@@ -41,6 +42,13 @@ try{
   if(path.endsWith('/kr_operator_require_mfa_v1')){if(!allowed||!aal2||!verifiedFactor)return reply({},403);mfaRequired=true;return reply(true)}
   if(path.endsWith('/kr_is_operator_v1'))return reply(allowed);
   if(!allowed)return reply({},403);
+  if(path.endsWith('/kr_operator_invites_v1')){inviteReads++;return reply(inviteRows)}
+  if(path.endsWith('/kr_operator_create_invite_v1')){
+   assert.equal(body.p_delivery_confirmed,true);assert.match(body.p_code_hash,/^[0-9a-f]{64}$/);assert.equal(Object.keys(body).sort().join(','),'p_code_hash,p_company_name,p_delivery_confirmed,p_email,p_id');
+   inviteWrites.push(body);const row={id:body.p_id,email:body.p_email,company_name:body.p_company_name,invite_status:'pending',created_at:'2026-12-29T00:00:00Z',expires_at:'2099-12-01T00:00:00Z',redeemed_at:null};
+   if(!inviteRows.some(r=>r.id===row.id))inviteRows.push(row);return reply(row.id);
+  }
+  if(path.endsWith('/kr_operator_revoke_invite_v1')){const row=inviteRows.find(r=>r.id===body.p_id);if(!row||row.invite_status==='accepted')return reply(false);row.invite_status='revoked';return reply(true)}
   if(path.endsWith('/kr_billing_settings_v1'))return reply([{customer_mode:customerMode,processor_connected:false,test_enabled:!customerMode}]);
   if(path.includes('/kr_billing_')&&body?.p_mode==='test'&&customerMode)throw Error('Client called test billing after customer-mode lock');
   if(path.endsWith('/kr_billing_summary_v1')){
@@ -110,6 +118,22 @@ try{
  assert.equal(await page.getByRole('button',{name:'Log ud'}).count(),1);
  assert.deepEqual(await page.evaluate(()=>({local:localStorage.length,session:sessionStorage.length})),{local:0,session:0});
 
+ await page.getByRole('button',{name:'Administrér invitationer'}).click();await page.locator('#operator-invite-create').waitFor();
+ await page.locator('#operator-invite-create [name=company_name]').fill('Fiktivt inviteret firma');
+ await page.locator('#operator-invite-create [name=email]').fill('pilot-firma@example.invalid');
+ await page.locator('#operator-invite-create [name=confirmed]').check();
+ await page.getByRole('button',{name:'Opret engangsinvitation'}).click();await page.getByText('Invitationen er oprettet. Ingen e-mail er sendt.',{exact:true}).waitFor();
+ const invitationCode=await page.locator('#issued-invite-code').inputValue();
+ assert.match(invitationCode,/^KR-[0-9A-F]{48}$/);assert.equal(inviteWrites[0].p_code_hash,createHash('sha256').update(invitationCode).digest('hex'));
+ assert.ok(!JSON.stringify(inviteWrites).includes(invitationCode),'no raw code sent to create endpoint');
+ assert.equal(inviteRows.length,1);assert.equal(page.url(),base+'operator.html');
+ assert.deepEqual(await page.evaluate(()=>({local:localStorage.length,session:sessionStorage.length})),{local:0,session:0});
+ await page.getByRole('button',{name:'Skjul koden'}).click();assert.equal(await page.locator('#issued-invite-code').count(),0);
+ await page.getByRole('button',{name:'Tilbagekald',exact:true}).click();await page.getByRole('button',{name:'Fortryd',exact:true}).click();assert.equal(inviteRows[0].invite_status,'pending');
+ await page.getByRole('button',{name:'Tilbagekald',exact:true}).click();await page.getByRole('button',{name:'Bekræft tilbagekaldelse'}).click();await page.getByText('Invitationen er tilbagekaldt.',{exact:true}).waitFor();
+ assert.equal(inviteRows[0].invite_status,'revoked');await overflow();
+ await page.screenshot({path:'kr-screens/390-pilot-invites.png',fullPage:true});
+ await page.getByRole('button',{name:'Skjul invitationer'}).click();
  assert.equal(await page.locator('.pilot-metrics .metric').first().locator('strong').innerText(),'1');
  assert.equal(await page.locator('.billing-metrics .metric').first().locator('strong').innerText(),'0');
  await page.getByRole('button',{name:'Simulerede betalinger'}).click();await page.getByText('TESTDATA · Ingen rigtige penge',{exact:true}).waitFor();

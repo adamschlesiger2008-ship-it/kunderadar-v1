@@ -1,6 +1,7 @@
 import {PILOT_URL,PILOT_KEY,PILOT_REDIRECT,PILOT_SIGNUP_ENABLED} from './pilot-config.mjs';
 import {BRANCHES,safeWebsite,safeReviewLink,validateDraft,fetchPublicListing,isListingId} from './model.mjs';
 import {normalizeBillingSettings,normalizeBillingSummary,normalizeBillingPlans,normalizeBillingRows,normalizeBillingHistory,validateTestBillingAction} from './billing-model.mjs';
+import {normalizeInvites,normalizeInviteDraft,hashInviteCode,validateInviteActivation} from './invite-model.mjs';
 import {normalizeLeadStages,normalizeCompanySubscription,validateLeadStage} from './company-model.mjs';
 import {validateReviewDecision,normalizeQueue,normalizeCounts} from './operator-model.mjs';
 export const REGIONS=['Hovedstaden','Sjælland','Syddanmark','Midtjylland','Nordjylland','Hele Danmark'];
@@ -147,12 +148,42 @@ export function createPilotClient({fetcher=globalThis.fetch,now=()=>Date.now()}=
   access=token;expires=now()+Math.min(sec,3600)*1000;pendingFactor=null;epoch++;return true;
  }
  async function requireOperatorMfa(){if(await rpc('kr_operator_require_mfa_v1')!==true)throw new PilotError('Totrinsbeskyttelse kunne ikke bekræftes.','AUTH');return true;}
+ async function operatorInvites(){return normalizeInvites(await rpc('kr_operator_invites_v1'))}
+ async function createOperatorInvite(d){
+  let clean;try{clean=normalizeInviteDraft(d)}catch(err){throw new PilotError(err.message,'VALIDATION')}
+  if(!uuid.test(d.id)||typeof d.hash!=='string'||!/^[0-9a-f]{64}$/.test(d.hash))throw new PilotError('Ugyldig invitation.','VALIDATION');
+  const result=await rpc('kr_operator_create_invite_v1',{p_id:d.id,p_email:clean.email,p_company_name:clean.companyName,p_code_hash:d.hash,p_delivery_confirmed:true});
+  if(result!==d.id)throw new PilotError('Invitationen kunne ikke bekræftes.','API');return result;
+ }
+ async function revokeOperatorInvite(id){
+  if(!uuid.test(id))throw new PilotError('Ugyldig invitation.','VALIDATION');
+  return await rpc('kr_operator_revoke_invite_v1',{p_id:id})===true;
+ }
+ async function redeemCompanyInvite(code){
+  let hash;try{hash=await hashInviteCode(code)}catch(err){throw new PilotError(err.message,'VALIDATION')}
+  if(await rpc('kr_company_redeem_invite_v1',{p_code_hash:hash})!==true)throw new PilotError('Koden er ugyldig eller udløbet, eller invitationen passer ikke til din bekræftede e-mail.','INVITE');
+  return true;
+ }
+ async function activateCompanyInvite(input){
+  if(user||access)throw new PilotError('Log ud, før du aktiverer en ny konto.','VALIDATION');
+  let clean;try{clean=validateInviteActivation(input)}catch(err){throw new PilotError(err.message,'VALIDATION')}
+  const ticket=epoch;let response,result;
+  try{
+   response=await fetcher(PILOT_URL+'/functions/v1/kr-pilot-invite',{method:'POST',headers:{apikey:PILOT_KEY,Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify(clean),credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(45000)});
+   result=await response.json();
+  }catch{throw new PilotError('Oprettelsen kunne ikke bekræftes. Prøv at logge ind med din valgte adgangskode, eller vent tre minutter og forsøg igen.','NETWORK')}
+  if(epoch!==ticket)throw new PilotError('Oprettelsen blev afbrudt.','AUTH');
+  if(response.ok&&['created','existing','login'].includes(result?.status))return result.status;
+  if(result?.status==='busy')throw new PilotError('En oprettelse er i gang. Prøv at logge ind, eller vent tre minutter.','INVITE');
+  if(result?.status==='invalid')throw new PilotError('Kontrollér invitationskoden, e-mailen og adgangskoden. Koden kan være udløbet, brugt eller tilbagekaldt.','INVITE');
+  throw new PilotError('Oprettelsen kunne ikke bekræftes. Prøv at logge ind, eller vent tre minutter og forsøg igen.','INVITE');
+ }
  async function getProfile(){
   const u=currentUser();return one(await authenticated(table('kr_profiles',{select:'user_id,account_type,display_name',user_id:'eq.'+u.id,limit:'1'})));
  }
  async function createProfile(type,name){
   const u=currentUser();name=trim(name);
-  if(!['person','company'].includes(type)||name.length<2||name.length>160)throw new PilotError('Vælg kontotype og skriv et navn på 2–160 tegn.','VALIDATION');
+  if(type!=='person'||name.length<2||name.length>160)throw new PilotError('Virksomhedskonti kræver en invitation. Vælg privatkunde og angiv et navn på 2–160 tegn.','VALIDATION');
   return one(await authenticated('/rest/v1/kr_profiles?select=user_id,account_type,display_name',{method:'POST',body:{user_id:u.id,account_type:type,display_name:name},prefer:'return=representation'}));
  }
  async function getCompany(){
@@ -219,6 +250,7 @@ export function createPilotClient({fetcher=globalThis.fetch,now=()=>Date.now()}=
   billingPlans:async mode=>normalizeBillingPlans(await rpc('kr_billing_plans_v1',{p_mode:billingMode(mode)})),billingRows,billingTestAction,
   billingHistory:async mode=>normalizeBillingHistory(await rpc('kr_billing_history_v1',{p_mode:billingMode(mode)})),
   operatorSecurity,listTotpFactors,enrollTotp,cancelTotpEnrollment,verifyTotp,requireOperatorMfa,sessionExpiresAt:()=>expires,
+  operatorInvites,createOperatorInvite,revokeOperatorInvite,redeemCompanyInvite,activateCompanyInvite,
   accountRoute:async()=>{const route=await rpc('kr_pilot_account_route_v1');if(!['operator','account'].includes(route))throw new PilotError('Kontotypen kunne ikke bekræftes. Prøv at logge ind igen.','AUTH');return route},
   isOperator:async()=>(await rpc('kr_is_operator_v1'))===true,
   operatorQueue:async()=>normalizeQueue(await rpc('kr_operator_queue_v1')),operatorCounts:async()=>normalizeCounts(await rpc('kr_operator_counts_v1')),

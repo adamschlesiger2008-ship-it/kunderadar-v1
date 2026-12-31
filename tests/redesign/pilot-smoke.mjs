@@ -32,6 +32,7 @@ const denied=[
  ['/rest/v1/rpc/kr_pilot_account_route_v1','POST'],
  ['/rest/v1/rpc/kr_is_operator_v1','POST'],
  ['/rest/v1/rpc/kr_operator_security_v1','POST'],
+ ['/rest/v1/rpc/kr_operator_invites_v1','POST'],
  ['/rest/v1/rpc/kr_operator_queue_v1','POST'],
  ['/rest/v1/rpc/kr_operator_counts_v1','POST'],
  ['/rest/v1/rpc/kr_my_listing_review_v1','POST'],
@@ -44,3 +45,14 @@ for(const [path,method,body] of denied){
  if(![401,403,404].includes(response.status))throw new Error('Expected anonymous permission denial on '+path.split('?')[0]+', got HTTP '+response.status);
  console.log('Live anonymous access denied:',path.split('?')[0],response.status);
 }
+
+// An unissued synthetic code exercises the deployed Edge gateway and the
+// service-only reservation lookup without any Auth account creation or mail.
+const mockCode='KR-'+Array.from(crypto.getRandomValues(new Uint8Array(24)),n=>n.toString(16).padStart(2,'0')).join('').toUpperCase();
+const inviteCheck=await fetch(PILOT_URL+'/functions/v1/kr-pilot-invite',{
+ method:'POST',headers:{apikey:PILOT_KEY,Origin:'https://kunderadar-redesign-v1.kunderadar-v1.pages.dev','Content-Type':'application/json'},
+ body:JSON.stringify({email:'unissued-pilot-smoke@example.invalid',code:mockCode,password:'synthetic-nonaccount-password'}),
+ cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(20000)
+});
+if(inviteCheck.status!==400||(await inviteCheck.json())?.status!=='invalid')throw Error('Live invitation should deny an unissued code: HTTP '+inviteCheck.status);
+console.log('Live invitation Edge rejects an unissued code, without creating an account.');

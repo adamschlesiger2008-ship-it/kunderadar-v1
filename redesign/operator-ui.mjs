@@ -2,13 +2,14 @@ import {createPilotClient,PilotError} from './pilot-client.mjs';
 import {escapeHTML as e,fullNumber,safeWebsite,safeReviewLink} from './model.mjs';
 import {freshBilling,billingView} from './billing-ui.mjs';
 import {billingLabel} from './billing-model.mjs';
+import {INVITE_STATUS,generateInviteCode,hashInviteCode,normalizeInviteDraft} from './invite-model.mjs';
 import {REVIEW_LABELS,CHANGE_REASONS,REVOKE_REASONS,reviewLabel,reasonLabel} from './operator-model.mjs';
 
 // The existing verified in-memory client is transferred after ordinary login.
 // Direct entry uses its own client. No password, token or user ID is passed via URL/storage.
 export function mountOperator({main,client=createPilotClient(),user=null}){
  if(!main||main.id!=='operator-main')throw new Error('Missing operator portal.');
-const fresh=()=>({user:null,security:null,mfa:null,ready:false,rows:[],counts:null,billing:freshBilling(),filter:'all',search:'',busy:false,message:'',isError:false});
+const fresh=()=>({user:null,security:null,mfa:null,ready:false,rows:[],counts:null,billing:freshBilling(),invites:null,inviteOpen:false,inviteDraft:{},invitePending:null,inviteIssued:null,inviteRevoke:null,filter:'all',search:'',busy:false,message:'',isError:false});
 const IDLE_MS=15*60*1000;
 let state=fresh(),epoch=0,lastActivity=Date.now();
 function reset(message='',isError=false){epoch++;state=fresh();state.message=message;state.isError=isError}
@@ -94,10 +95,25 @@ function updateList(){
  count.textContent=rows.length+' viste profiler'+(state.rows.length>=100?' · Højst 100 profiler i køen.':'');
  el.innerHTML=rows.length?rows.map(card).join(''):'<div class="card empty"><h3>Ingen profiler matcher</h3><p>Virksomhedsprofiler vises, når de er oprettet i piloten.</p></div>';
 }
+function invitationPanel(){
+ const rows=state.invites;
+ const counts=rows?{pending:rows.filter(r=>['pending','in_progress'].includes(r.invite_status)).length,accepted:rows.filter(r=>r.invite_status==='accepted').length}:null;
+ const d=state.inviteDraft,issued=state.inviteIssued;
+ const heading='<div class="row"><div><h2>Invitationer til testvirksomheder</h2><p>'+ (counts?fullNumber(counts.pending)+' afventer · '+fullNumber(counts.accepted)+' aktiveret':'Invitationsstatus er ikke hentet')+'</p></div><button type="button" class="button button-outline" data-invite-toggle aria-expanded="'+state.inviteOpen+'">'+(state.inviteOpen?'Skjul invitationer':'Administrér invitationer')+'</button></div>';
+ if(!state.inviteOpen)return '<section class="card operator-invites">'+heading+'</section>';
+ const reveal=issued?'<div class="notice invite-secret"><h3>Engangskode til '+e(issued.companyName)+'</h3><p>Send kun koden til <strong>'+e(issued.email)+'</strong>. Den vises kun i denne session og kan ikke hentes igen.</p><label class="field"><span>Privat invitationskode</span><input id="issued-invite-code" value="'+e(issued.code)+'" readonly autocomplete="off" spellcheck="false"></label><div class="row"><button type="button" class="button" data-invite-copy>Kopiér kode</button><button type="button" class="button button-outline" data-invite-copy-text>Kopiér invitationstekst</button><button type="button" class="button button-outline" data-invite-dismiss>Skjul koden</button></div><small>Del portaladressen separat: <span class="invite-share-url">'+e(location.origin+location.pathname.replace(/operator\.html$/,'pilot.html'))+'</span></small></div>':'';
+ const form=!issued&&rows?'<form class="job-form invite-create" id="operator-invite-create"><h3>Opret invitation</h3><div class="field-grid"><label class="field"><span>Virksomhedsnavn</span><input name="company_name" required minlength="2" maxlength="160" value="'+e(d.companyName||'')+'"></label><label class="field"><span>Virksomhedens e-mail</span><input type="email" name="email" required maxlength="254" value="'+e(d.email||'')+'"></label></div><label class="pilot-choice"><input type="checkbox" name="confirmed" required '+(d.deliveryConfirmed?'checked':'')+'><span>Jeg deler kun koden privat med den præcise e-mailadresse ovenfor. E-mailen er virksomhedens adgangsidentitet i piloten.</span></label><small>Engangskoden udløber efter 7 dage. Der sendes ingen automatisk mail. Højst 20 åbne invitationer ad gangen.</small><button type="submit" class="button">Opret engangsinvitation</button></form>':'';
+ const table=rows?rows.length?'<div class="invite-list">'+rows.map(r=>{
+  const revocable=['pending','in_progress'].includes(r.invite_status);
+  return '<article class="invite-row"><div><strong>'+e(r.company_name)+'</strong><small>'+e(r.email)+'</small><small>'+ (r.invite_status==='accepted'?'Aktiveret '+e(date(r.redeemed_at)):'Udløber '+e(date(r.expires_at)))+'</small></div><span class="pill invite-pill" data-invite-status="'+e(r.invite_status)+'">'+e(INVITE_STATUS[r.invite_status])+'</span>'+
+   (revocable?(state.inviteRevoke===r.id?'<div class="invite-confirm"><small>Spær koden? En allerede aktiveret konto påvirkes ikke.</small><button class="button button-outline" type="button" data-invite-revoke-cancel>Fortryd</button><button class="button danger" type="button" data-invite-revoke-confirm="'+e(r.id)+'">Bekræft tilbagekaldelse</button></div>':'<button class="button button-outline" type="button" data-invite-revoke="'+e(r.id)+'">Tilbagekald</button>'):'')+'</article>';
+ }).join('')+'</div>':'<p>Ingen invitationer oprettet endnu.</p>':'<div class="notice">Invitationslisten kunne ikke hentes. Opdatér før du opretter nye invitationer.</div>';
+ return '<section class="card operator-invites">'+heading+reveal+form+'<div class="row"><h3>Seneste invitationer</h3><button type="button" class="button button-outline" data-invite-refresh>Opdater invitationer</button></div>'+table+'</section>';
+}
 function dashboard(){
  const total=state.counts?Object.values(state.counts).reduce((a,b)=>a+b,0):null;
  const metric=(label,key)=>'<article class="card metric"><small>'+label+'</small><strong>'+ (state.counts?fullNumber(state.counts[key]):'—')+'</strong></article>';
- return '<div class="content operator-content"><div class="operator-heading"><div class="section-heading"><h1>Administratoroverblik</h1><p>Abonnementer, omsætning og godkendelser samlet ét sted.</p></div><div class="operator-session"><small>'+e(state.user.email)+'</small><button type="button" class="button button-outline" data-logout>Log ud</button></div></div>'+outputStatus()+securityCard()+billingView(state.billing)+'<h2>Godkendelseskø</h2>'+
+ return '<div class="content operator-content"><div class="operator-heading"><div class="section-heading"><h1>Administratoroverblik</h1><p>Abonnementer, omsætning og godkendelser samlet ét sted.</p></div><div class="operator-session"><small>'+e(state.user.email)+'</small><button type="button" class="button button-outline" data-logout>Log ud</button></div></div>'+outputStatus()+securityCard()+invitationPanel()+billingView(state.billing)+'<h2>Godkendelseskø</h2>'+
  '<p>Gennemgå profilerne, før de får synlighed og prøveadgang.</p>'+
  '<div class="metrics pilot-metrics">'+metric('Afventer','pending')+metric('Aktiv prøveadgang','active')+metric('Ændringer ønsket','changes_requested')+'</div>'+
  '<div class="row"><small>'+(total===null?'Status ikke hentet':fullNumber(total)+' virksomhedsprofiler (egne profiler undtaget)')+'</small><button type="button" class="button button-outline" data-refresh>Opdater</button></div>'+
@@ -150,12 +166,24 @@ async function refreshBilling(){
   b.summary=null;b.plans=[];b.rows=[];b.history=[];b.error='Betalingsoverblikket kunne ikke hentes. Opdatér siden for at prøve igen.';
  }
 }
+async function refreshInvites(){
+ const ticket=epoch;state.invites=null;
+ try{
+  const rows=await client.operatorInvites();
+  if(epoch!==ticket)throw new PilotError('Sessionen er ændret. Log ind igen.','AUTH');
+  state.invites=rows;if(state.inviteIssued&&rows.some(r=>r.id===state.inviteIssued.id&&['accepted','revoked','expired'].includes(r.invite_status)))state.inviteIssued=null;return true;
+ }catch(err){
+  if(err.code==='AUTH'||epoch!==ticket)throw err;
+  if(!await client.isOperator())throw new PilotError('Kontoen har ikke administratoradgang. Kontakt ejeren.','OPERATOR');
+  return false;
+ }
+}
 async function refresh(){
  const ticket=epoch;state.rows=[];state.counts=null;
  if(!await client.isOperator())throw new PilotError('Kontoen har ikke administratoradgang. Kontakt ejeren.','OPERATOR');
  const [rows,counts]=await Promise.all([client.operatorQueue(),client.operatorCounts()]);
  if(epoch!==ticket)throw new PilotError('Sessionen er ændret. Log ind igen.','AUTH');
- state.rows=rows;state.counts=counts;await refreshBilling();
+ state.rows=rows;state.counts=counts;await Promise.all([refreshBilling(),refreshInvites()]);
 }
 async function run(action){
  if(state.busy||!sessionOpen())return;state.busy=true;const ticket=epoch;status('Arbejder…');
@@ -196,6 +224,28 @@ main.addEventListener('submit',ev=>{
   });return;
  }
  if(!state.ready||state.mfa)return;
+ if(form.id==='operator-invite-create'){
+  if(!state.invites||state.inviteIssued)return;
+  state.inviteDraft={companyName:String(data.company_name||''),email:String(data.email||''),deliveryConfirmed:data.confirmed==='on'};
+  void run(async()=>{
+   let clean;try{clean=normalizeInviteDraft(state.inviteDraft)}catch(err){throw new PilotError(err.message,'VALIDATION')}
+   const ticket=epoch,fingerprint=JSON.stringify(clean);
+   if(state.invitePending?.fingerprint!==fingerprint){
+    const code=generateInviteCode(),hash=await hashInviteCode(code);
+    if(ticket!==epoch||!state.user||!sessionOpen())throw new PilotError('Sessionen er udløbet.','AUTH');
+    state.invitePending={...clean,code,hash,id:crypto.randomUUID(),fingerprint};
+   }
+   const pending=state.invitePending;
+   try{await client.createOperatorInvite(pending)}catch(err){
+    if(ticket!==epoch||['AUTH','VALIDATION'].includes(err.code))throw err;
+    await refreshInvites();status('Invitationen kunne ikke bekræftes. Kontrollér listen, eller forsøg igen med samme oplysninger.',true);return;
+   }
+   if(ticket!==epoch||!state.user)throw new PilotError('Sessionen er ændret. Log ind igen.','AUTH');
+   state.inviteIssued={id:pending.id,companyName:pending.companyName,email:pending.email,code:pending.code};
+   state.invitePending=null;state.inviteDraft={};
+   const ok=await refreshInvites();status(ok?'Invitationen er oprettet. Ingen e-mail er sendt.':'Invitationen er oprettet, men listen kunne ikke hentes. Kopiér koden nu.',!ok);
+  });return;
+ }
  if(form.id==='billing-filter'){
   const b=state.billing;b.filter=data.status;b.plan=data.plan;b.search=data.search;b.offset=0;
   void run(async()=>{await refreshBilling();status('Abonnementsoversigten er opdateret.')});return;
@@ -252,6 +302,23 @@ main.addEventListener('click',ev=>{
   void run(async()=>{await client.cancelTotpEnrollment(state.mfa.id);state.mfa=null;await startAuthorized();status('Opsætning afbrudt.');});return;
  }
  if(!state.ready||state.mfa)return;
+ if('inviteToggle' in btn.dataset){state.inviteOpen=!state.inviteOpen;if(state.inviteOpen){void run(async()=>{await refreshInvites();status('')})}else render();return}
+ if('inviteRefresh' in btn.dataset){void run(async()=>{const ok=await refreshInvites();status(ok?'Invitationerne er opdateret.':'Invitationslisten kunne ikke hentes.',!ok)});return}
+ if('inviteDismiss' in btn.dataset){state.inviteIssued=null;status('Engangskoden er skjult.');render();return}
+ if(('inviteCopy' in btn.dataset||'inviteCopyText' in btn.dataset)&&state.inviteIssued){
+  const issued=state.inviteIssued,ticket=epoch,full='inviteCopyText' in btn.dataset;
+  const portal=location.origin+location.pathname.replace(/operator\.html$/,'pilot.html');
+  const content=full?'Hej '+issued.companyName+'!\n\nDu er inviteret til at teste KundeRadar gratis. Åbn '+portal+' og vælg Brug invitation.\nE-mail: '+issued.email+'\nEngangskode: '+issued.code+'\n\nVælg din egen adgangskode. Koden udløber efter 7 dage og kan kun bruges én gang. Derefter kan du udfylde virksomhedsprofilen til manuel godkendelse. Ingen betaling i piloten. Del ikke koden med andre.\n\nVenlig hilsen KundeRadar':issued.code;
+  if(navigator.clipboard?.writeText){void navigator.clipboard.writeText(content).then(()=>{if(ticket===epoch)status(full?'Invitationsteksten er kopieret. Send den kun til den inviterede e-mail.':'Engangskoden er kopieret.')}).catch(()=>{if(ticket===epoch)status('Markér og kopiér koden manuelt.',true)})}
+  else {document.getElementById('issued-invite-code')?.select();status('Markér og kopiér koden manuelt.')}
+  return;
+ }
+ if(btn.dataset.inviteRevoke){const row=state.invites?.find(r=>r.id===btn.dataset.inviteRevoke&&['pending','in_progress'].includes(r.invite_status));if(!row)return;state.inviteRevoke=row.id;render();return}
+ if('inviteRevokeCancel' in btn.dataset){state.inviteRevoke=null;render();return}
+ if(btn.dataset.inviteRevokeConfirm&&state.inviteRevoke===btn.dataset.inviteRevokeConfirm){
+  const id=state.inviteRevoke;
+  void run(async()=>{const ok=await client.revokeOperatorInvite(id);state.inviteRevoke=null;if(state.inviteIssued?.id===id)state.inviteIssued=null;if(state.invitePending?.id===id)state.invitePending=null;await refreshInvites();status(ok?'Invitationen er tilbagekaldt.':'Invitationen kunne ikke tilbagekaldes. Kontrollér den aktuelle status.',!ok)});return;
+ }
  if(btn.dataset.billingMode){
   const b=state.billing;if(btn.dataset.billingMode===b.mode||!['live','test'].includes(btn.dataset.billingMode))return;
   if(btn.dataset.billingMode==='test'&&!b.settings?.test_enabled)return;

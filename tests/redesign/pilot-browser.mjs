@@ -1,4 +1,5 @@
 import {createRequire} from 'node:module';
+import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 const {chromium}=createRequire(import.meta.url)('playwright');
@@ -6,8 +7,9 @@ const base=process.env.KR_PREVIEW_BASE||'http://127.0.0.1:8765/redesign/';
 const origin='https://vnsjcvjmrjzgyxnwauxk.supabase.co';
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||chromium.executablePath(),headless:true,args:['--no-sandbox']});
 const customer='10000000-0000-4000-8000-000000000001', firm='10000000-0000-4000-8000-000000000002', listingId='20000000-0000-4000-8000-000000000001';
-const tokens={[customer]:'test-only-customer-token-1234567',[firm]:'test-only-company-token-1234567'};
-const users=new Map(),jobs=new Map(),inquiries=new Map(),stages=new Map();let listing=null,approved=false,contactReads=0,inquiryReads=0,inquiryRetryOnce=true;const calls=[];
+const recovery='10000000-0000-4000-8000-000000000003',inviteCode='KR-'+'A'.repeat(48),recoveryCode='KR-'+'B'.repeat(48);
+const tokens={[recovery]:'test-only-existing-token-1234567',[customer]:'test-only-customer-token-1234567',[firm]:'test-only-company-token-1234567'};
+const users=new Map(),jobs=new Map(),inquiries=new Map(),stages=new Map();let activated=false,listing=null,approved=false,contactReads=0,inquiryReads=0,inquiryRetryOnce=true;const calls=[];
 await mkdir('kr-screens',{recursive:true});
 try{
  const context=await browser.newContext({viewport:{width:390,height:900},deviceScaleFactor:1});
@@ -21,8 +23,16 @@ try{
   const body=req.postDataJSON?.()||null,auth=req.headers().authorization,uid=Object.keys(tokens).find(id=>'Bearer '+tokens[id]===auth);
   calls.push({path,m,uid,body});
   const reply=(data,status=200)=>route.fulfill({status,headers,contentType:'application/json',body:status===204?'':JSON.stringify(data)});
+  if(path==='/functions/v1/kr-pilot-invite'){
+   assert.equal(uid,undefined);assert.equal(auth,undefined);assert.equal(m,'POST');assert.equal(Object.keys(body).sort().join(','),'code,email,password');
+   if(body.email==='existing@example.invalid'&&body.code===recoveryCode)return reply({status:'existing'});
+   if(body.email!=='firma@example.invalid'||body.code!==inviteCode||activated)return reply({status:'invalid'},400);
+   activated=true;users.set(firm,{user_id:firm,account_type:'company',display_name:'Fiktiv virksomhed'});return reply({status:'created'});
+  }
   if(path==='/auth/v1/token'){
-   const id=body.email.startsWith('kunde')?customer:firm;return reply({access_token:tokens[id],expires_in:3600});
+   const id=body.email.startsWith('kunde')?customer:body.email.startsWith('existing')?recovery:firm;
+   if(id===firm&&!activated)return reply({},400);
+   return reply({access_token:tokens[id],expires_in:3600});
   }
   if(path.endsWith('/kr_directory_v1')){
    assert.equal(uid,undefined);assert.equal(auth,undefined);assert.equal(m,'GET');
@@ -30,10 +40,11 @@ try{
    return reply(listing&&approved?[{id:listingId,company_name:listing.company_name,industry:listing.industry,city:listing.city,region:listing.region,description:listing.description,work_type:listing.work_type,approved:true,subscription_until:'2099-12-01T00:00:00Z'}]:[]);
   }
   if(!uid)return reply({},401);
-  if(path==='/auth/v1/user')return reply({id:uid,email:uid===customer?'kunde@example.invalid':'firma@example.invalid',email_confirmed_at:'2026-12-29T00:00:00Z'});
+  if(path==='/auth/v1/user')return reply({id:uid,email:uid===customer?'kunde@example.invalid':uid===recovery?'existing@example.invalid':'firma@example.invalid',email_confirmed_at:'2026-12-29T00:00:00Z'});
   if(path==='/auth/v1/logout')return reply(null,204);
-  if(path.endsWith('/kr_profiles')){if(m==='POST'){assert.equal(body.user_id,uid);users.set(uid,body)}return reply(users.has(uid)?[users.get(uid)]:[])}
+  if(path.endsWith('/kr_profiles')){if(m==='POST'){assert.equal(body.user_id,uid);assert.equal(body.account_type,'person');users.set(uid,body)}return reply(users.has(uid)?[users.get(uid)]:[])}
   if(path.endsWith('/kr_service_listings')){
+   if(uid===recovery){assert.equal(m,'GET');return reply([])}
    assert.equal(uid,firm);
    if(m==='POST'||m==='PATCH'){assert.equal(body.public_contact_consent,true);assert.ok(!('approved' in body));listing={...listing,...body,id:listingId,user_id:firm,approved:false,subscription_until:null}}
    return reply(listing?[{...listing,approved,subscription_until:approved?'2099-12-01T00:00:00Z':null}]:[]);
@@ -58,19 +69,20 @@ try{
   if(path.endsWith('/kr_pilot_account_route_v1'))return reply('account');
   if(path.endsWith('/kr_is_operator_v1'))return reply(false);
   if(path.endsWith('/kr_my_listing_review_v1'))return reply(uid===firm&&listing?[{review_status:approved?'active':'pending',reason_code:approved?'verified':null,reviewed_at:null}]:[]);
+  if(path.endsWith('/kr_company_redeem_invite_v1')){assert.equal(uid,recovery);if(body.p_code_hash!==createHash('sha256').update(recoveryCode).digest('hex'))return reply(false);users.set(recovery,{user_id:recovery,account_type:'company',display_name:'Fiktiv eksisterende'});return reply(true)}
   if(path.endsWith('/kr_company_subscription_v1')){
-   assert.equal(uid,firm);assert.deepEqual(body,{});
-   return reply([{billing_status:approved?'trial':'not_paying',plan_code:null,plan_name:null,monthly_amount_ore:null,paid_until:null,processor_connected:false,customer_mode:false,launch_price_ore:29900}]);
+   assert.ok(uid===firm||uid===recovery);assert.deepEqual(body,{});
+   return reply([{billing_status:uid===firm&&approved?'trial':'not_paying',plan_code:null,plan_name:null,monthly_amount_ore:null,paid_until:null,processor_connected:false,customer_mode:false,launch_price_ore:29900}]);
   }
   if(path.endsWith('/kr_company_lead_stages_v1')){
-   assert.equal(uid,firm);return reply(approved?[...stages.values()].filter(r=>r.kind==='job'?jobs.get(r.source_id)?.status==='published':inquiries.get(r.source_id)?.status==='open'):[]);
+   assert.ok(uid===firm||uid===recovery);return reply(uid===firm&&approved?[...stages.values()].filter(r=>r.kind==='job'?jobs.get(r.source_id)?.status==='published':inquiries.get(r.source_id)?.status==='open'):[]);
   }
   if(path.endsWith('/kr_company_set_lead_stage_v1')){
    assert.equal(uid,firm);assert.equal(approved,true);const {p_kind:kind,p_source_id:source_id,p_stage:stage}=body;
    assert.ok(kind==='job'?jobs.get(source_id)?.status==='published':kind==='inquiry'&&inquiries.get(source_id)?.status==='open');
    const key=kind+':'+source_id; if(stage==='new')stages.delete(key);else stages.set(key,{kind,source_id,stage,updated_at:'2026-12-29T10:00:00Z'});return reply(stage);
   }
-  if(path.endsWith('/kr_company_dashboard_v1'))return reply(uid===firm?[{listing_id:listing?.id??null,company_name:listing?.company_name??null,approved,active:approved,access_until:approved?'2099-12-01T00:00:00Z':null,relevant_jobs:approved?[...jobs.values()].filter(j=>j.status==='published').length:0}]:[]);
+  if(path.endsWith('/kr_company_dashboard_v1'))return reply(uid===recovery?[{listing_id:null,company_name:null,approved:false,active:false,access_until:null,relevant_jobs:0}]:uid===firm?[{listing_id:listing?.id??null,company_name:listing?.company_name??null,approved,active:approved,access_until:approved?'2099-12-01T00:00:00Z':null,relevant_jobs:approved?[...jobs.values()].filter(j=>j.status==='published').length:0}]:[]);
   if(path.endsWith('/kr_relevant_jobs_v1'))return reply(uid===firm&&approved?[...jobs.values()].filter(j=>j.status==='published'):[]);
   if(path.endsWith('/kr_relevant_tenders_v1'))return reply(uid===firm&&approved?[{id:'40000000-0000-4000-8000-000000000001',title:'Fiktivt godkendt testudbud',description:'En fiktiv TED-test',authority:'Fiktiv myndighed',geography:'Danmark',deadline:'2099-12-01T00:00:00Z',source_url:'https://ted.europa.eu/en/notice/-/detail/000000-2026'}]:[]);
   if(path.endsWith('/kr_delete_closed_job_v1')){assert.equal(uid,customer);const j=jobs.get(body.p_job_id);if(j?.status==='closed'){jobs.delete(body.p_job_id);return reply(true)}return reply(false)}
@@ -87,8 +99,7 @@ try{
  async function profile(account,name){
   await page.getByRole('heading',{name:'Hvilken konto vil du oprette?'}).waitFor();
   await page.locator('#profile-form [name=display_name]').fill(name);
-  await page.locator('#profile-form [value='+account+']').check();
-  await page.getByRole('button',{name:'Opret profil'}).click();
+  assert.equal(account,'person');await page.getByRole('button',{name:'Opret privatprofil'}).click();
   await page.getByRole('heading',{name:'Hej '+name+'!'}).waitFor();
  }
  const companyTab=async tab=>{
@@ -108,7 +119,16 @@ try{
  await overflow();await page.screenshot({path:'kr-screens/390-pilot-customer.png',fullPage:true});
  assert.equal(jobs.size,1);assert.equal(contactReads,0);
  await page.getByRole('button',{name:'Log ud'}).click();
- await login('firma@example.invalid');await profile('company','Fiktiv virksomhed');
+ await page.getByRole('button',{name:'Brug invitation'}).click();
+ const fillInvite=async(email,code)=>{
+  await page.locator('#invite-activate-form [name=email]').fill(email);await page.locator('#invite-activate-form [name=code]').fill(code);
+  await page.locator('#invite-activate-form [name=password]').fill('fictional-test-password');await page.locator('#invite-activate-form [name=passwordConfirm]').fill('fictional-test-password');
+  await page.getByRole('button',{name:'Aktivér invitation'}).click();
+ };
+ await fillInvite('firma@example.invalid','KR-'+'F'.repeat(48));await page.getByText('Kontrollér invitationskoden',{exact:false}).waitFor();assert.equal(activated,false);
+ await fillInvite('firma@example.invalid',inviteCode);await page.getByText('Virksomhedskontoen er oprettet.',{exact:false}).waitFor();assert.equal(activated,true);
+ assert.equal(await page.locator('#invite-activate-form').count(),0);assert.ok(!page.url().includes(inviteCode));
+ await login('firma@example.invalid');await page.getByRole('heading',{name:'Hej Fiktiv virksomhed!'}).waitFor();
  await companyTab('profile');await page.getByRole('heading',{name:'Virksomhedsprofil'}).waitFor();
  const values={company_name:'Fiktiv virksomhed',cvr:'00000000',work_type:'Tømrerarbejde',description:'Fiktiv profil',city:'Testby',postal_code:'7500',hourly_price_dkk_incl_vat:'475',phone:'11111111',contact_email:'test@example.invalid'};
  for(const [k,v] of Object.entries(values))await page.locator('#company-form [name='+k+']').fill(v);
@@ -190,6 +210,17 @@ try{
  await companyTab('inquiries');await page.getByText('Ingen direkte kundehenvendelser endnu.').waitFor();assert.equal(await page.locator('.pilot-metrics article').first().locator('strong').innerText(),'0');
  await page.reload();await page.getByRole('heading',{name:'Log ind på KundeRadar'}).waitFor();
  for(const width of [320,768,1440]){await page.setViewportSize({width,height:900});await overflow()}
+ // A previously confirmed no-profile account can enroll, but may
+ // not change its password or self-assign the company role.
+ await page.getByRole('button',{name:'Brug invitation'}).click();await fillInvite('existing@example.invalid',recoveryCode);
+ await page.getByText('Der findes allerede en konto til invitationen.',{exact:false}).waitFor();
+ await login('existing@example.invalid');await page.getByRole('heading',{name:'Hvilken konto vil du oprette?'}).waitFor();
+ assert.equal(await page.locator('#profile-form [value=company]').count(),0);
+ await page.locator('#invite-redeem-form [name=code]').fill(inviteCode);
+ await page.getByRole('button',{name:'Indløs invitation'}).click();await page.getByText('Koden er ugyldig eller udløbet',{exact:false}).waitFor();
+ await page.locator('#invite-redeem-form [name=code]').fill(recoveryCode);
+ await page.getByRole('button',{name:'Indløs invitation'}).click();await page.getByRole('heading',{name:'Hej Fiktiv eksisterende!'}).waitFor();
+ assert.equal(users.get(recovery).account_type,'company');assert.equal(await page.locator('#invite-redeem-form').count(),0);
  assert.deepEqual(errors,[]);
  console.log('Pilot browser flows: verified login, separate profiles, atomic job, pending/approved firm, relevant jobs, direct profile deep link, inquiry idempotency, exact recipient count, contact on demand, close/delete, logout and no token storage. Mock API only.');
  await context.close();

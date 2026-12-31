@@ -4,6 +4,7 @@ on:
     branches: [kunderadar-redesign-v1]
     paths:
       - "redesign/**"
+      - "supabase/functions/kr-pilot-invite/**"
       - "tests/redesign/**"
       - ".github/workflows/redesign-preview.yml"
       - "scripts/build-pages.mjs"
@@ -12,6 +13,7 @@ on:
   pull_request:
     paths:
       - "redesign/**"
+      - "supabase/functions/kr-pilot-invite/**"
       - "tests/redesign/**"
       - ".github/workflows/redesign-preview.yml"
       - "scripts/build-pages.mjs"
@@ -37,6 +39,8 @@ jobs:
           node --check redesign/pilot-client.mjs
           node --check redesign/pilot-ui.mjs
           node --check redesign/company-model.mjs
+          node --check redesign/invite-model.mjs
+          node --check supabase/functions/kr-pilot-invite/handler.mjs
           node --check redesign/operator-ui.mjs
           node --check redesign/operator-model.mjs
           node --check redesign/billing-model.mjs

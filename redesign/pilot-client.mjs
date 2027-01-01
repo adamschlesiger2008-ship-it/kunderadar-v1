@@ -1,3 +1,4 @@
+import {normalizeFeedback,validateFeedback,validateFeedbackStatus,FEEDBACK_STATUSES} from './feedback-model.mjs';
 import {normalizeInbox,normalizeMessagePage,validateMessage,validateMessageStart} from './message-model.mjs';
 import {normalizeQuotes,validateQuote} from './quote-model.mjs';
 import {PILOT_URL,PILOT_KEY,PILOT_REDIRECT,PILOT_SIGNUP_ENABLED} from './pilot-config.mjs';
@@ -292,7 +293,25 @@ export function createPilotClient({fetcher=globalThis.fetch,now=()=>Date.now()}=
   if(result!==({start:'paying',renew:'paying',past_due:'past_due',cancel:'former'})[action])throw new PilotError('Testhandlingen kunne ikke bekræftes.');
   return result;
  }
- return {billingSettings:async()=>normalizeBillingSettings(one(await rpc('kr_billing_settings_v1'))),
+ async function submitFeedback(requestId,category,body){
+  let d;try{d=validateFeedback(category,body)}catch(err){throw new PilotError(err.message,'VALIDATION')}
+  if(!uuid.test(requestId))throw new PilotError('Ugyldig feedbackforespørgsel.','VALIDATION');
+  const result=await rpc('kr_feedback_submit_v1',{p_request_id:requestId,p_category:d.category,p_body:d.body});
+  if(!uuid.test(String(result)))throw new PilotError('Feedback kunne ikke bekræftes.');
+  return result;
+ }
+ async function operatorFeedback(filter='all'){
+  if(filter!=='all'&&!Object.hasOwn(FEEDBACK_STATUSES,filter))throw new PilotError('Ugyldig feedbackstatus.','VALIDATION');
+  const rows=await rpc('kr_operator_feedback_v1',{p_status:filter});
+  return normalizeFeedback(rows);
+ }
+ async function setFeedbackStatus(row,status){
+  try{validateFeedbackStatus(row,status)}catch(err){throw new PilotError(err.message,'VALIDATION')}
+  const result=await rpc('kr_operator_feedback_status_v1',{p_id:row.id,p_expected:row.status,p_status:status});
+  if(result!==status)throw new PilotError('Feedbackstatus kunne ikke bekræftes.');
+  return result;
+ }
+ return {submitFeedback,ownFeedback:async()=>normalizeFeedback(await rpc('kr_feedback_mine_v1'),20),operatorFeedback,setFeedbackStatus,billingSettings:async()=>normalizeBillingSettings(one(await rpc('kr_billing_settings_v1'))),
   billingSummary:async mode=>normalizeBillingSummary(one(await rpc('kr_billing_summary_v1',{p_mode:billingMode(mode)}))),
   billingPlans:async mode=>normalizeBillingPlans(await rpc('kr_billing_plans_v1',{p_mode:billingMode(mode)})),billingRows,billingTestAction,
   billingHistory:async mode=>normalizeBillingHistory(await rpc('kr_billing_history_v1',{p_mode:billingMode(mode)})),

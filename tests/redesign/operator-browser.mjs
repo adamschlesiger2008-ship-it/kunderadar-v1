@@ -11,6 +11,8 @@ const item={id:'20000000-0000-4000-8000-000000000088',review_version:'30000000-0
 let enabled=true,queueReads=0,tokenCalls=0,profileReads=0,staleOnce=true,customerMode=false,simStatus='not_paying',simPlan=null,simReceived=0;const decisions=[],billingActions=[],inviteRows=[],inviteWrites=[];let inviteReads=0,activityReads=0,activityFails=false;
 const billingPlans=[{code:'intro',name:'Introduktion',monthly_price_ore:29900,launch_available:true},{code:'basis',name:'Basis',monthly_price_ore:19900,launch_available:false},{code:'pro',name:'Pro',monthly_price_ore:39900,launch_available:false},{code:'business',name:'Business',monthly_price_ore:79900,launch_available:false}];
 let mfaRequired=false,verifiedFactor=false,pendingFactor=false;
+const feedbackRows=[{id:'a1000000-0000-4000-8000-000000000001',account_type:'company',category:'bug',status:'new',body:'Fiktiv feedback om <script>tag</script>',created_at:'2027-01-01T10:00:00Z',updated_at:'2027-01-01T10:00:00Z'},{id:'a1000000-0000-4000-8000-000000000002',account_type:'person',category:'idea',status:'resolved',body:'Fiktiv afsluttet feedback',created_at:'2027-01-01T10:00:00Z',updated_at:'2027-01-01T10:00:00Z'}];let feedbackReads=0,feedbackFails=false;
+
 const factorId='32000000-0000-4000-8000-000000000088',challengeId='33000000-0000-4000-8000-000000000088',setupSecret='JBSWY3DPEHPK3PXP';
 const identity='31000000-0000-4000-8000-000000000088';
 
@@ -42,6 +44,12 @@ try{
   if(path.endsWith('/kr_operator_require_mfa_v1')){if(!allowed||!aal2||!verifiedFactor)return reply({},403);mfaRequired=true;return reply(true)}
   if(path.endsWith('/kr_is_operator_v1'))return reply(allowed);
   if(!allowed)return reply({},403);
+  if(path.endsWith('/kr_operator_feedback_v1')){feedbackReads++;if(feedbackFails)return reply({},503);return reply(feedbackRows.filter(r=>body.p_status==='all'||r.status===body.p_status))}
+  if(path.endsWith('/kr_operator_feedback_status_v1')){
+   assert.deepEqual(Object.keys(body).sort(),['p_expected','p_id','p_status']);
+   const row=feedbackRows.find(r=>r.id===body.p_id);if(!row||row.status!==body.p_expected)return reply({},409);
+   row.status=body.p_status;return reply(row.status);
+  }
   if(path.endsWith('/kr_operator_invites_v2')){inviteReads++;return reply(inviteRows)}
   if(path.endsWith('/kr_operator_create_invite_v2')){
    assert.equal(body.p_delivery_confirmed,true);assert.match(body.p_code_hash,/^[0-9a-f]{64}$/);assert.equal(Object.keys(body).sort().join(','),'p_account_type,p_code_hash,p_delivery_confirmed,p_email,p_id,p_recipient_name');
@@ -123,7 +131,17 @@ try{
  assert.equal(page.url(),base+'operator.html');
  activityFails=true;await page.getByRole('button',{name:'Opdater',exact:true}).click();await page.getByText('Driftstal kunne ikke hentes.',{exact:false}).waitFor();assert.equal(await page.locator('.activity-metrics').count(),0);
  activityFails=false;await page.getByRole('button',{name:'Opdater',exact:true}).click();await page.locator('.activity-metrics').waitFor();
- await page.getByRole('button',{name:'Økonomi',exact:true}).click();assert.equal(await page.evaluate(()=>document.activeElement.id),'operator-billing');
+ assert.equal(feedbackReads,0);await page.getByRole('button',{name:'Feedback',exact:true}).click();assert.equal(await page.evaluate(()=>document.activeElement.id),'operator-feedback');
+ await page.getByRole('button',{name:'Vis feedback'}).click();await page.getByText(feedbackRows[0].body,{exact:true}).waitFor();
+ assert.equal(await page.locator('#operator-feedback script').count(),0);assert.equal(await page.locator('#operator-feedback .feedback-item').count(),2);
+ const feedback=page.locator('#operator-feedback .feedback-item').filter({hasText:feedbackRows[0].body});
+ await feedback.locator('[name=status]').selectOption('in_review');await feedback.getByRole('button',{name:'Gem status'}).click();
+ await page.getByText('Feedbackstatus er gemt.',{exact:true}).waitFor();assert.equal(feedbackRows[0].status,'in_review');
+ await page.locator('#feedback-filter').selectOption('in_review');await page.waitForFunction(()=>document.querySelectorAll('#operator-feedback .feedback-item').length===1);
+ await overflow();await page.screenshot({path:'kr-screens/390-pilot-operator-feedback.png',fullPage:true});
+ feedbackFails=true;await page.locator('#operator-feedback').getByRole('button',{name:'Opdater feedback'}).click();await page.getByText('Feedback kunne ikke hentes.',{exact:false}).first().waitFor();assert.equal(await page.locator('#operator-feedback .feedback-item').count(),0);
+ feedbackFails=false;await page.getByRole('button',{name:'Skjul feedback'}).click();assert.equal(await page.locator('#operator-feedback .feedback-item').count(),0);
+  await page.getByRole('button',{name:'Økonomi',exact:true}).click();assert.equal(await page.evaluate(()=>document.activeElement.id),'operator-billing');
  await page.screenshot({path:'kr-screens/390-pilot-operator-activity.png',fullPage:true});
  assert.deepEqual(await page.evaluate(()=>({local:localStorage.length,session:sessionStorage.length})),{local:0,session:0});
 

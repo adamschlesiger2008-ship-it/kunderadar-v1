@@ -1,3 +1,5 @@
+import {feedbackView} from './feedback-ui.mjs';
+import {validateFeedback} from './feedback-model.mjs';
 import {MESSAGE_PAGE_SIZE,unreadCount,incomingUnread,mergeMessagePages,validateMessage} from './message-model.mjs';
 import {messageBadge,startMessageButton,renderInbox} from './message-ui.mjs';
 import {quotesFor,quotePrice} from './quote-model.mjs';
@@ -12,7 +14,7 @@ const main=document.getElementById('pilot-main');
 const client=createPilotClient();
 function requestedFirm(){const ids=new URLSearchParams(location.search).getAll('firm');return ids.length===1&&isListingId(ids[0])?ids[0].toLowerCase():null}
 function initialState(){return {user:null,profile:null,legacyProfileAllowed:false,listing:null,overview:null,review:null,jobs:[],tenders:[],deleteId:null,mode:'signin',busy:false,error:'',notice:'',jobDraft:null,pendingId:null,pendingFingerprint:null,contacts:new Map(),
- inquiries:[],inquiryCount:0,inquiryContacts:new Map(),deleteInquiryId:null,targetId:requestedFirm(),target:null,targetStatus:'idle',inquiryDraft:null,inquiryPendingId:null,inquiryFingerprint:null,companyTab:'overview',personTab:'overview',messageThreads:null,selectedThread:null,threadMessages:null,hasOlderMessages:false,messageDrafts:new Map(),scrollMessages:false,companyDraft:null,quotes:null,quoteDrafts:new Map(),leadStages:null,subscription:null,contactExpiresAt:0,companyFilters:{inquiries:{search:'',stage:'all'},jobs:{search:'',stage:'all'},tenders:{search:''}}}}
+ inquiries:[],inquiryCount:0,inquiryContacts:new Map(),deleteInquiryId:null,targetId:requestedFirm(),target:null,targetStatus:'idle',inquiryDraft:null,inquiryPendingId:null,inquiryFingerprint:null,companyTab:'overview',personTab:'overview',messageThreads:null,selectedThread:null,threadMessages:null,hasOlderMessages:false,messageDrafts:new Map(),scrollMessages:false,companyDraft:null,quotes:null,quoteDrafts:new Map(),leadStages:null,subscription:null,feedback:null,feedbackDraft:{},feedbackPending:null,contactExpiresAt:0,companyFilters:{inquiries:{search:'',stage:'all'},jobs:{search:'',stage:'all'},tenders:{search:''}}}}
 let state=initialState();
 function clearTarget(){
  state.targetId=null;state.target=null;state.targetStatus='idle';state.inquiryDraft=null;state.inquiryPendingId=null;state.inquiryFingerprint=null;
@@ -106,7 +108,7 @@ function customerInquiries(){
  (state.inquiries.length?state.inquiries.map(i=>'<article class="card"><div class="row"><h3>'+e(i.title)+'</h3><span class="pill">'+e(statusLabel(i.status))+'</span></div><p>Til: <strong>'+e(i.recipient_name)+'</strong> · '+e(i.city)+'</p><small>'+e(date(i.created_at))+'</small><p class="pilot-description">'+e(i.description)+'</p>'+
  (i.status==='open'?startMessageButton('inquiry',i.id,null,'Skriv til virksomheden')+customerQuotePanel('inquiry',i.id):'')+(i.status!=='closed'?'<button type="button" class="button button-outline" data-close-inquiry="'+e(i.id)+'">Luk forespørgslen</button>':state.deleteInquiryId===i.id?'<div class="notice"><strong>Slet forespørgslen og kontaktoplysninger permanent?</strong><p>Virksomheden kan allerede ikke længere se den lukkede forespørgsel.</p><div class="row"><button class="button button-outline" type="button" data-cancel-delete-inquiry>Fortryd</button><button class="button danger" type="button" data-confirm-delete-inquiry="'+e(i.id)+'">Bekræft sletning</button></div></div>':'<button type="button" class="button button-outline" data-request-delete-inquiry="'+e(i.id)+'">Slet lukket forespørgsel</button>')+'</article>').join(''):empty('Du har endnu ingen direkte forespørgsler.'));
 }
-const COMPANY_TABS={overview:'Overblik',inquiries:'Henvendelser',jobs:'Kundeopgaver',messages:'Beskeder',tenders:'Udbud',profile:'Min profil',subscription:'Abonnement'};
+const COMPANY_TABS={overview:'Overblik',inquiries:'Henvendelser',jobs:'Kundeopgaver',messages:'Beskeder',tenders:'Udbud',profile:'Min profil',subscription:'Abonnement',feedback:'Feedback'};
 function companyTabButton(tab,label,extra='button-outline'){
  return '<button type="button" class="button '+extra+'" data-company-tab="'+tab+'">'+e(label||COMPANY_TABS[tab])+'</button>';
 }
@@ -144,7 +146,7 @@ function companyTenders(){
  (rows.length?rows.map(t=>{const url=safeTed(t.source_url);return '<article class="card company-lead"><span class="opportunity-label">Gennemgået TED-udbud</span><h3>'+e(t.title)+'</h3><p>'+e(t.authority)+' · '+e(t.geography)+'</p><p class="pilot-description">'+e(t.description)+'</p><small>Frist: '+e(date(t.deadline))+'</small>'+(url?'<a class="button button-outline" href="'+e(url)+'" target="_blank" rel="noopener noreferrer">Se originalt udbud på TED</a>':'')+'</article>'}).join(''):empty(state.overview?.active?(all.length?'Ingen udbud matcher din søgning.':'Ingen gennemgåede åbne udbud i din branche endnu.'):'Udbud kræver en godkendt aktiv virksomhedsprofil.'))+'</section>';
 }
 function personNav(){
- return '<nav class="person-nav" aria-label="Privatkundekonto">'+[['overview','Mine opgaver'],['messages','Beskeder']].map(([id,label])=>'<button type="button" class="company-nav-item" data-person-tab="'+id+'" '+(state.personTab===id?'aria-current="page"':'')+'>'+e(label)+(id==='messages'?messageBadge(state.messageThreads):'')+'</button>').join('')+'</nav>';
+ return '<nav class="person-nav" aria-label="Privatkundekonto">'+[['overview','Mine opgaver'],['messages','Beskeder'],['feedback','Feedback']].map(([id,label])=>'<button type="button" class="company-nav-item" data-person-tab="'+id+'" '+(state.personTab===id?'aria-current="page"':'')+'>'+e(label)+(id==='messages'?messageBadge(state.messageThreads):'')+'</button>').join('')+'</nav>';
 }
 function activeMessageTab(){return state.profile?.account_type==='company'?state.companyTab==='messages':state.profile?.account_type==='person'&&state.personTab==='messages'}
 function inboxSection(){
@@ -153,6 +155,7 @@ function inboxSection(){
 function clientPage(){
  const d=state.jobDraft||{},header='<div class="content pilot-content"><div class="section-heading"><small>PRIVATKUNDE · PILOT</small><h1>Hej '+e(state.profile.display_name)+'!</h1><p>Opret en prøveopgave, sammenlign prisforslag, og markér den virksomhed, du er interesseret i.</p></div>'+statusText(state)+personNav();
  if(state.personTab==='messages')return header+inboxSection()+accountFooter()+'</div>';
+ if(state.personTab==='feedback')return header+feedbackView(state.feedback,state.feedbackDraft)+accountFooter()+'</div>';
  return header+inquiryForm()+customerInquiries()+
  '<section class="card"><h2>Opret kundeopgave</h2><p>Brug kun fiktive oplysninger i piloten. Skriv ikke adresse eller telefonnummer i beskrivelsen.</p><form class="job-form" id="publish-form">'+
  field('Opgavens titel','title',input('title',d.title||'','text','required minlength="5" maxlength="160" placeholder="F.eks. fiktiv terrasserenovering"'))+
@@ -219,7 +222,7 @@ function companyOverview(){
 function companyPage(){
  const o=state.overview;
  const tab=Object.hasOwn(COMPANY_TABS,state.companyTab)?state.companyTab:'overview';
- const content=({overview:companyOverview,inquiries:()=>companyLeads('inquiries'),jobs:()=>companyLeads('jobs'),messages:inboxSection,tenders:companyTenders,profile:listingForm,subscription:subscriptionView})[tab]();
+ const content=({overview:companyOverview,inquiries:()=>companyLeads('inquiries'),jobs:()=>companyLeads('jobs'),messages:inboxSection,tenders:companyTenders,profile:listingForm,subscription:subscriptionView,feedback:()=>feedbackView(state.feedback,state.feedbackDraft)})[tab]();
  return '<div class="content pilot-content company-workspace"><div class="company-header"><div class="section-heading"><small>VIRKSOMHEDSPORTAL · PILOT</small><h1>Hej '+e(state.profile.display_name)+'!</h1><p>'+e(state.listing?.company_name||'Din virksomhed')+(state.listing?.city?' · '+e(state.listing.city):'')+'</p></div><div class="company-header-actions"><span class="pill">'+e(companyAccess())+'</span><button class="button button-outline" data-refresh type="button">Opdater</button><button class="button button-outline" data-signout type="button">Log ud</button></div></div>'+statusText(state)+
  (state.targetId?'<div class="notice">Direkte tilbudsforespørgsler kræver en privatkundekonto. Log ud for at skifte konto, eller fortsæt som virksomhed.</div>':'')+
  '<nav class="company-nav" aria-label="Virksomhedskontrolpanel">'+Object.entries(COMPANY_TABS).map(([id,label])=>'<button type="button" class="company-nav-item" data-company-tab="'+id+'" '+(tab===id?'aria-current="page"':'')+'>'+e(label)+(id==='messages'?messageBadge(state.messageThreads):'')+'</button>').join('')+'</nav>'+
@@ -306,6 +309,13 @@ async function pollInbox(){
   if(ticket===renderEpoch&&err.code==='AUTH'&&!state.busy){reset();message('Din session er udløbet. Log ind igen.',true);render()}
  }finally{pollingInbox=false}
 }
+function activeFeedbackTab(){return state.profile?.account_type==='company'?state.companyTab==='feedback':state.profile?.account_type==='person'&&state.personTab==='feedback'}
+async function refreshFeedback(){
+ const ticket=renderEpoch;state.feedback=null;
+ try{const rows=await client.ownFeedback();if(ticket!==renderEpoch)throw new PilotError('Sessionen er ændret.','AUTH');state.feedback=rows}
+ catch(err){if(ticket!==renderEpoch||err.code==='AUTH')throw err;}
+ return state.feedback!==null;
+}
 async function refresh(){
  state.contacts.clear();state.inquiryContacts.clear();state.jobs=[];state.tenders=[];state.inquiries=[];state.inquiryCount=0;state.deleteId=null;state.deleteInquiryId=null;state.overview=null;state.review=null;state.leadStages=null;state.subscription=null;state.quotes=null;state.messageThreads=null;state.threadMessages=null;state.hasOlderMessages=false;
  if(state.profile?.account_type==='company'){
@@ -319,6 +329,7 @@ async function refresh(){
   await reloadTarget();
  }
  if(state.profile)await loadInbox({reloadSelection:true});
+ if(activeFeedbackTab())await refreshFeedback();
 }
 async function reloadTarget(){
  if(!state.targetId||state.profile?.account_type!=='person')return;
@@ -357,6 +368,7 @@ async function run(action,{rerender=true}={}){
 }
 main.addEventListener('input',ev=>{
  const form=ev.target.closest('form');if(!form)return;
+ if(form.id==='feedback-form'){state.feedbackDraft=formData(form);return}
  if(form.id==='message-form'&&state.selectedThread){
   const d=formData(form),prev=state.messageDrafts.get(state.selectedThread);
   state.messageDrafts.set(state.selectedThread,{...prev,body:d.body});return;
@@ -374,6 +386,17 @@ main.addEventListener('input',ev=>{
 main.addEventListener('submit',ev=>{
  ev.preventDefault();const form=ev.target;if(!(form instanceof HTMLFormElement)||state.busy||!sessionUsable())return;
  const d=formData(form);
+ if(form.id==='feedback-form'&&activeFeedbackTab()){
+  state.feedbackDraft={category:d.category,body:d.body};
+  void run(async()=>{
+   let clean;try{clean=validateFeedback(d.category,d.body)}catch(err){throw new PilotError(err.message,'VALIDATION')}
+   const fingerprint=JSON.stringify(clean);
+   if(state.feedbackPending?.fingerprint!==fingerprint)state.feedbackPending={id:crypto.randomUUID(),fingerprint};
+   await client.submitFeedback(state.feedbackPending.id,clean.category,clean.body);
+   state.feedbackDraft={};state.feedbackPending=null;
+   const ok=await refreshFeedback();message(ok?'Tak! Din feedback er sendt til administrationen.':'Feedback er sendt, men listen kunne ikke hentes. Opdatér.',!ok);
+  });return;
+ }
  if(form.id==='message-form'&&activeMessageTab()&&state.selectedThread&&state.threadMessages!==null){
   const id=state.selectedThread,raw=d.body,previous=state.messageDrafts.get(id)||{};
   state.messageDrafts.set(id,{...previous,body:raw});
@@ -481,8 +504,9 @@ main.addEventListener('click',ev=>{
  const btn=ev.target.closest('button');if(!btn||state.busy||!sessionUsable())return;
  if(btn.dataset.mode){if(['signin','invite'].includes(btn.dataset.mode)||PILOT_SIGNUP_ENABLED&&btn.dataset.mode==='signup'){state.mode=btn.dataset.mode;message('');render()}return}
  if('signout' in btn.dataset){const close=client.signOut();reset();message('Du er logget ud.');render();const ticket=renderEpoch;void close.then(ok=>{if(!ok&&ticket===renderEpoch&&!state.user){message('Du er logget ud på denne side. Serverens logout kunne ikke bekræftes.');updateStatus()}});return}
+ if('feedbackRefresh' in btn.dataset&&activeFeedbackTab()){void run(async()=>{const ok=await refreshFeedback();message(ok?'Feedback er opdateret.':'Feedback kunne ikke hentes.',!ok)});return}
  if(btn.dataset.personTab&&state.profile?.account_type==='person'){
-  const tab=btn.dataset.personTab;if(!['overview','messages'].includes(tab)||tab===state.personTab)return;
+  const tab=btn.dataset.personTab;if(!['overview','messages','feedback'].includes(tab)||tab===state.personTab)return;
   state.personTab=tab;if(tab!=='messages')clearSelection();render();
   void run(async()=>{await refresh();message('')});return;
  }

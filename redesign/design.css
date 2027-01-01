@@ -399,7 +399,7 @@ strong {font-weight:680}
 .message-compose{border-top:1px solid #e2e8ee;padding-top:12px}
 .message-compose .row small{flex:1;min-width:120px}
 @media(max-width:780px){.message-layout{grid-template-columns:minmax(0,1fr)}.message-list{max-height:300px}.message-history{max-height:380px}.message-bubble{max-width:94%}}
-@media(min-width:950px){.company-nav{grid-template-columns:repeat(7,minmax(0,1fr))}}
+@media(min-width:950px){.company-nav{grid-template-columns:repeat(8,minmax(0,1fr))}}
 @media(min-width:700px) and (max-width:949px){.company-nav{grid-template-columns:repeat(4,minmax(0,1fr))}}
 
 /* All admin tools stay in one document. Compact overview and section jumps. */
@@ -409,6 +409,14 @@ strong {font-weight:680}
 .operator-activity{display:grid;gap:14px;padding-block:4px 24px;border-bottom:1px solid var(--border)}
 .activity-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
 .activity-metrics .metric strong{font-size:clamp(23px,5vw,31px)}
-#operator-billing,#operator-activity,#operator-reviews,#operator-invitations{scroll-margin-top:16px}
+#operator-billing,#operator-activity,#operator-reviews,#operator-invitations,#operator-feedback{scroll-margin-top:16px}
 @media(min-width:700px){.activity-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:420px){.operator-jump [data-refresh]{margin-left:0}}
+
+/* Pilot feedback uses the existing card and form language. */
+.feedback-panel,.feedback-item{margin-block:12px}
+.feedback-item .pilot-description{white-space:pre-wrap;overflow-wrap:anywhere}
+.feedback-item .feedback-status-form{grid-template-columns:minmax(0,1fr) auto;align-items:end;margin-top:12px}
+.feedback-item .feedback-status-form .button{align-self:end}
+#operator-feedback .row{flex-wrap:wrap}
+@media(max-width:580px){.feedback-item .feedback-status-form{grid-template-columns:1fr}}

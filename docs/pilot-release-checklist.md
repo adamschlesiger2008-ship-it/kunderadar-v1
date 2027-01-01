@@ -56,6 +56,10 @@ undersøger særskilt det faktiske pilots REST-endpoints med anonym nøgle.
 - [ ] Kontrollér driftsoverblikkets antal kunder, synlige virksomheder, åbne
   opgaver og henvendelser, manglende prisforslag og aktive samtaler. Tallene
   skal falde, når virksomhedens adgang fjernes eller opgaven lukkes.
+- [ ] Afprøv **Feedback** som privatkunde og virksomhed, også før virksomheds-
+  godkendelsen: testbrugeren må kun se egne indsendelser. Skift status fra
+  den eksisterende administrationsside; opdatér på brugerens konto og
+  verificér status. Brug kun fiktive fejlbeskrivelser.
 - [ ] Test adminens simulerede betalingsoversigt. Kontrollér at rigtige
   nøgletal stadig er nul. Når eksterne testvirksomheder er udtrykkeligt
   godkendt, aktiver den fælles kundepilot-lås fra

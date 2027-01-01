@@ -1,3 +1,5 @@
+import {operatorFeedbackView} from './feedback-ui.mjs';
+import {FEEDBACK_STATUSES} from './feedback-model.mjs';
 import {createPilotClient,PilotError} from './pilot-client.mjs';
 import {escapeHTML as e,fullNumber,safeWebsite,safeReviewLink} from './model.mjs';
 import {freshBilling,billingView} from './billing-ui.mjs';
@@ -9,7 +11,7 @@ import {REVIEW_LABELS,CHANGE_REASONS,REVOKE_REASONS,reviewLabel,reasonLabel} fro
 // Direct entry uses its own client. No password, token or user ID is passed via URL/storage.
 export function mountOperator({main,client=createPilotClient(),user=null}){
  if(!main||main.id!=='operator-main')throw new Error('Missing operator portal.');
-const fresh=()=>({user:null,security:null,mfa:null,ready:false,rows:[],counts:null,activity:null,billing:freshBilling(),invites:null,inviteOpen:false,inviteDraft:{},invitePending:null,inviteIssued:null,inviteRevoke:null,filter:'all',search:'',busy:false,message:'',isError:false});
+const fresh=()=>({user:null,security:null,mfa:null,ready:false,rows:[],counts:null,activity:null,feedback:null,feedbackOpen:false,feedbackFilter:'all',billing:freshBilling(),invites:null,inviteOpen:false,inviteDraft:{},invitePending:null,inviteIssued:null,inviteRevoke:null,filter:'all',search:'',busy:false,message:'',isError:false});
 const IDLE_MS=15*60*1000;
 let state=fresh(),epoch=0,lastActivity=Date.now();
 function reset(message='',isError=false){epoch++;state=fresh();state.message=message;state.isError=isError}
@@ -126,7 +128,7 @@ function activityPanel(){
 function dashboard(){
  const total=state.counts?Object.values(state.counts).reduce((a,b)=>a+b,0):null;
  const metric=(label,key)=>'<article class="card metric"><small>'+label+'</small><strong>'+ (state.counts?fullNumber(state.counts[key]):'—')+'</strong></article>';
- return '<div class="content operator-content"><div class="operator-heading"><div class="section-heading"><h1>Administratoroverblik</h1><p>Abonnementer, omsætning og godkendelser samlet ét sted.</p></div><div class="operator-session"><small>'+e(state.user.email)+'</small><button type="button" class="button button-outline" data-logout>Log ud</button></div></div>'+outputStatus()+'<nav class="operator-jump" aria-label="Administrationens afsnit"><button type="button" class="button button-outline" data-jump="operator-billing">Økonomi</button><button type="button" class="button button-outline" data-jump="operator-activity">Aktivitet</button><button type="button" class="button button-outline" data-jump="operator-reviews">Godkendelser</button><button type="button" class="button button-outline" data-jump="operator-invitations">Invitationer</button><button type="button" class="button" data-refresh>Opdater</button></nav>'+securityCard()+invitationPanel()+'<section id="operator-billing" tabindex="-1">'+billingView(state.billing)+'</section>'+activityPanel()+'<h2 id="operator-reviews" tabindex="-1">Godkendelseskø</h2>'+
+ return '<div class="content operator-content"><div class="operator-heading"><div class="section-heading"><h1>Administratoroverblik</h1><p>Abonnementer, omsætning og godkendelser samlet ét sted.</p></div><div class="operator-session"><small>'+e(state.user.email)+'</small><button type="button" class="button button-outline" data-logout>Log ud</button></div></div>'+outputStatus()+'<nav class="operator-jump" aria-label="Administrationens afsnit"><button type="button" class="button button-outline" data-jump="operator-billing">Økonomi</button><button type="button" class="button button-outline" data-jump="operator-activity">Aktivitet</button><button type="button" class="button button-outline" data-jump="operator-reviews">Godkendelser</button><button type="button" class="button button-outline" data-jump="operator-invitations">Invitationer</button><button type="button" class="button button-outline" data-jump="operator-feedback">Feedback</button><button type="button" class="button" data-refresh>Opdater</button></nav>'+securityCard()+invitationPanel()+'<section id="operator-billing" tabindex="-1">'+billingView(state.billing)+'</section>'+activityPanel()+operatorFeedbackView({rows:state.feedback,open:state.feedbackOpen,filter:state.feedbackFilter})+'<h2 id="operator-reviews" tabindex="-1">Godkendelseskø</h2>'+
  '<p>Gennemgå profilerne, før de får synlighed og prøveadgang.</p>'+
  '<div class="metrics pilot-metrics">'+metric('Afventer','pending')+metric('Aktiv prøveadgang','active')+metric('Ændringer ønsket','changes_requested')+'</div>'+
  '<div class="row"><small>'+(total===null?'Status ikke hentet':fullNumber(total)+' virksomhedsprofiler (egne profiler undtaget)')+'</small></div>'+
@@ -140,7 +142,7 @@ function render(){
  if(state.user&&state.ready&&!state.mfa)updateList();
 }
 async function startAuthorized(){
- state.ready=false;state.rows=[];state.counts=null;state.activity=null;state.billing=freshBilling();state.mfa=null;lastActivity=Date.now();
+ state.ready=false;state.rows=[];state.counts=null;state.activity=null;state.feedback=null;state.feedbackOpen=false;state.billing=freshBilling();state.mfa=null;lastActivity=Date.now();
  const security=await client.operatorSecurity();
  if(!security?.enabled)throw new PilotError('Kontoen har ikke administratoradgang. Kontakt ejeren.','OPERATOR');
  state.security=security;
@@ -202,12 +204,17 @@ async function refreshActivity(){
   if(!await client.isOperator())throw new PilotError('Kontoen har ikke administratoradgang. Kontakt ejeren.','OPERATOR');
  }
 }
+async function refreshFeedback(){
+ const ticket=epoch;state.feedback=null;
+ try{const rows=await client.operatorFeedback(state.feedbackFilter);if(epoch!==ticket)throw new PilotError('Sessionen er ændret.','AUTH');state.feedback=rows;return true}
+ catch(err){if(err.code==='AUTH'||epoch!==ticket)throw err;if(!await client.isOperator())throw new PilotError('Kontoen har ikke administratoradgang.','OPERATOR');return false}
+}
 async function refresh(){
  const ticket=epoch;state.rows=[];state.counts=null;
  if(!await client.isOperator())throw new PilotError('Kontoen har ikke administratoradgang. Kontakt ejeren.','OPERATOR');
  const [rows,counts]=await Promise.all([client.operatorQueue(),client.operatorCounts()]);
  if(epoch!==ticket)throw new PilotError('Sessionen er ændret. Log ind igen.','AUTH');
- state.rows=rows;state.counts=counts;await Promise.all([refreshBilling(),refreshInvites(),refreshActivity()]);
+ state.rows=rows;state.counts=counts;await Promise.all([refreshBilling(),refreshInvites(),refreshActivity(),...(state.feedbackOpen?[refreshFeedback()]:[])]);
 }
 async function run(action){
  if(state.busy||!sessionOpen())return;state.busy=true;const ticket=epoch;status('Arbejder…');
@@ -248,6 +255,12 @@ main.addEventListener('submit',ev=>{
   });return;
  }
  if(!state.ready||state.mfa)return;
+ if(form.dataset.feedbackId&&state.feedbackOpen){
+  const row=state.feedback?.find(r=>r.id===form.dataset.feedbackId);
+  if(!row||!Object.hasOwn(FEEDBACK_STATUSES,data.status))return;
+  void run(async()=>{try{await client.setFeedbackStatus(row,data.status)}catch(err){if(err.code==='AUTH')throw err;await refreshFeedback();status('Statusen kunne ikke bekræftes. Kontrollér den opdaterede liste.',true);return}
+   const ok=await refreshFeedback();status(ok?'Feedbackstatus er gemt.':'Status er gemt, men listen kunne ikke hentes.',!ok)});return;
+ }
  if(form.id==='operator-invite-create'){
   if(!state.invites||state.inviteIssued)return;
   state.inviteDraft={recipientName:String(data.recipient_name||''),accountType:String(data.account_type||''),email:String(data.email||''),deliveryConfirmed:data.confirmed==='on'};
@@ -307,6 +320,7 @@ main.addEventListener('submit',ev=>{
 });
 main.addEventListener('input',ev=>{if(ev.target.id==='operator-search'){state.search=ev.target.value;updateList()}});
 main.addEventListener('change',ev=>{
+ if(ev.target.id==='feedback-filter'&&state.ready&&state.feedbackOpen&&!state.busy){const filter=ev.target.value;if(filter==='all'||Object.hasOwn(FEEDBACK_STATUSES,filter)){state.feedbackFilter=filter;void run(async()=>{await refreshFeedback()})}return}
  if(ev.target.id==='operator-filter'){state.filter=ev.target.value;updateList()}
  if(ev.target.id==='billing-history-month'&&!state.busy&&state.billing.history.some(m=>m.month_start===ev.target.value)){
   state.billing.historyMonth=ev.target.value;void run(async()=>{await refreshBilling();status('Månedshistorikken er opdateret.')});
@@ -319,16 +333,18 @@ main.addEventListener('click',ev=>{
   void run(async()=>{
    const sec=await client.operatorSecurity();if(!sec?.enabled||!sec.access_allowed)throw new PilotError('Administratoradgang skal bekræftes igen.','AUTH');
    if(sec.verified_totp){await startAuthorized();return}
-   const m=await client.enrollTotp();state.ready=false;state.rows=[];state.counts=null;state.activity=null;state.billing=freshBilling();state.mfa={phase:'setup',id:m.id,secret:m.secret};status('');
+   const m=await client.enrollTotp();state.ready=false;state.rows=[];state.counts=null;state.activity=null;state.feedback=null;state.feedbackOpen=false;state.billing=freshBilling();state.mfa={phase:'setup',id:m.id,secret:m.secret};status('');
   });return;
  }
  if('mfaCancel' in btn.dataset&&state.mfa?.phase==='setup'){
   void run(async()=>{await client.cancelTotpEnrollment(state.mfa.id);state.mfa=null;await startAuthorized();status('Opsætning afbrudt.');});return;
  }
  if(!state.ready||state.mfa)return;
- if(btn.dataset.jump&&['operator-billing','operator-activity','operator-reviews','operator-invitations'].includes(btn.dataset.jump)){
+ if(btn.dataset.jump&&['operator-billing','operator-activity','operator-reviews','operator-invitations','operator-feedback'].includes(btn.dataset.jump)){
   const section=document.getElementById(btn.dataset.jump);if(section){section.focus({preventScroll:true});section.scrollIntoView({block:'start'})}return;
  }
+ if('feedbackToggle' in btn.dataset){state.feedbackOpen=!state.feedbackOpen;state.feedback=null;if(state.feedbackOpen)void run(async()=>{await refreshFeedback()});else render();return}
+ if('feedbackRefresh' in btn.dataset&&state.feedbackOpen){void run(async()=>{const ok=await refreshFeedback();status(ok?'Feedback er opdateret.':'Feedback kunne ikke hentes.',!ok)});return}
  if('inviteToggle' in btn.dataset){state.inviteOpen=!state.inviteOpen;if(state.inviteOpen){void run(async()=>{await refreshInvites();await refreshActivity();status('')})}else render();return}
  if('inviteRefresh' in btn.dataset){void run(async()=>{const ok=await refreshInvites();await refreshActivity();status(ok?'Invitationerne er opdateret.':'Invitationslisten kunne ikke hentes.',!ok)});return}
  if('inviteDismiss' in btn.dataset){state.inviteIssued=null;status('Engangskoden er skjult.');render();return}

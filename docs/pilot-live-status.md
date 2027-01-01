@@ -274,3 +274,25 @@ før ekstern pilot. Den normale smoke-test rapporterer denne releaseblokering;
 `KR_REQUIRE_AUTH_SIGNUP_DISABLED=true` gør den til en hård fejl. Derefter
 kræves faktisk Auth-/Cloudflare-login og test af invitationer med ejerstyrede
 adresser. Betaling og kundepilot-lås er fortsat urørt.
+
+### Feedback til pilotadministrationen — 1. januar 2027
+
+Migration 021 tilføjer feedback som et separat område i begge kontotyper
+og et sammenfoldeligt afsnit på den eksisterende administrationsside.
+Godkendte deltagere med bekræftet Auth-konto og privat- eller virksomhedsprofil
+kan indsende fejl, forslag eller andet (10–1.000 tegn); virksomheden kan også
+rapportere problemer under oprettelse og efter udløb. Statusser: Modtaget,
+Under behandling og Afsluttet. Bruger ser kun egne rækker; administrator
+ser højst 100 pr. statusvisning, uden automatisk kopierede kontonavne,
+e-mails eller telefonnumre. Statusændring er beskyttet af eksisterende
+operatør-/MFA-krav og forventet tidligere status. Ingen mails, ekstern
+levering, noter, betaling eller offentligt indhold. Rå tekst vises escaped.
+
+Samme request-ID og indhold kan gentages uden dublet; 3 nye indsendelser
+per ti minutter og 20 totalt per profil. Privat tabel uden direkte klientgrants,
+RLS og snævre RPC'er. Profilsletning kaskadesletter feedback. Den syntetiske
+rollback-test på den faktiske pilotdatabase er bestået (inklusive rolle- og
+MFA-afvisning, begrænsning, retry, status og cascade-FK); faktisk
+slettetest er afgrænset til CI. Ingen rigtige feedbackposter er oprettet.
+Den separate Auth-selvregistreringsindstilling kræver stadig ejerens login;
+ingen eksterne deltagere er inviteret.

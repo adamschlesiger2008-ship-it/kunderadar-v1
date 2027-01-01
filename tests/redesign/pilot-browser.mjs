@@ -9,7 +9,7 @@ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||c
 const customer='10000000-0000-4000-8000-000000000001', firm='10000000-0000-4000-8000-000000000002', listingId='20000000-0000-4000-8000-000000000001';
 const recovery='10000000-0000-4000-8000-000000000003',inviteCode='KR-'+'A'.repeat(48),recoveryCode='KR-'+'B'.repeat(48),personCode='KR-'+'C'.repeat(48);
 const tokens={[recovery]:'test-only-existing-token-1234567',[customer]:'test-only-customer-token-1234567',[firm]:'test-only-company-token-1234567'};
-const users=new Map(),jobs=new Map(),inquiries=new Map(),stages=new Map(),quotes=new Map(),threads=new Map();let competitorQuote=null,messageRetryOnce=true,activated=false,personActivated=false,listing=null,approved=false,contactReads=0,inquiryReads=0,inquiryRetryOnce=true;const calls=[];
+const users=new Map(),jobs=new Map(),inquiries=new Map(),stages=new Map(),quotes=new Map(),threads=new Map();let competitorQuote=null,messageRetryOnce=true,activated=false,personActivated=false,listing=null,approved=false,contactReads=0,inquiryReads=0,inquiryRetryOnce=true;const calls=[],feedbackRows=[];let feedbackRetry=true;
 await mkdir('kr-screens',{recursive:true});
 try{
  const context=await browser.newContext({viewport:{width:390,height:900},deviceScaleFactor:1});
@@ -43,6 +43,15 @@ try{
   if(!uid)return reply({},401);
   if(path==='/auth/v1/user')return reply({id:uid,email:uid===customer?'kunde@example.invalid':uid===recovery?'existing@example.invalid':'firma@example.invalid',email_confirmed_at:'2026-12-29T00:00:00Z'});
   if(path==='/auth/v1/logout')return reply(null,204);
+  if(path.endsWith('/kr_feedback_mine_v1'))return reply(feedbackRows.filter(r=>r.owner===uid).map(({owner,requestId,...row})=>row));
+  if(path.endsWith('/kr_feedback_submit_v1')){
+   assert.ok(users.has(uid));assert.deepEqual(Object.keys(body).sort(),['p_body','p_category','p_request_id']);
+   const existing=feedbackRows.find(r=>r.owner===uid&&r.requestId===body.p_request_id);
+   if(existing)return reply(existing.id);
+   const id=randomUUID();feedbackRows.push({id,owner:uid,requestId:body.p_request_id,account_type:users.get(uid).account_type,category:body.p_category,body:body.p_body,status:'new',created_at:'2027-01-01T10:00:00Z',updated_at:'2027-01-01T10:00:00Z'});
+   if(feedbackRetry){feedbackRetry=false;return reply({},503)}
+   return reply(id);
+  }
   if(path.endsWith('/kr_profiles')){if(m==='POST'){assert.equal(body.user_id,uid);assert.equal(body.account_type,'person');users.set(uid,body)}return reply(users.has(uid)?[users.get(uid)]:[])}
   if(path.endsWith('/kr_service_listings')){
    if(uid===recovery){assert.equal(m,'GET');return reply([])}
@@ -172,6 +181,17 @@ try{
  await fillInvite('kunde@example.invalid',personCode);await page.getByText('Pilotkontoen er oprettet.',{exact:false}).waitFor();assert.equal(personActivated,true);
  await login('kunde@example.invalid');await page.getByRole('heading',{name:'Hej Fiktiv kunde!'}).waitFor();
  assert.equal(users.get(customer).account_type,'person');assert.equal(await page.locator('#profile-form').count(),0);
+ await page.locator('[data-person-tab=feedback]').click();await page.getByText('Ingen feedback endnu.',{exact:true}).waitFor();
+ await page.locator('#feedback-form [name=category]').selectOption('idea');
+ const privateFeedback='Fiktivt forslag til bedre filtrering';
+ await page.locator('#feedback-form [name=body]').fill(privateFeedback);
+ await page.getByRole('button',{name:'Send feedback'}).click();await page.getByText('Handlingen kunne ikke gennemføres.',{exact:false}).waitFor();
+ assert.equal(await page.locator('#feedback-form [name=body]').inputValue(),privateFeedback);
+ await page.getByRole('button',{name:'Send feedback'}).click();await page.getByText('Tak! Din feedback er sendt til administrationen.',{exact:true}).waitFor();
+ assert.equal(feedbackRows.length,1);await page.locator('.feedback-item').getByText(privateFeedback,{exact:true}).waitFor();await overflow();
+ await page.screenshot({path:'kr-screens/390-pilot-feedback.png',fullPage:true});
+ await page.locator('[data-person-tab=overview]').click();await page.locator('#publish-form').waitFor();
+ 
 
  await page.locator('#publish-form [name=title]').fill('Fiktiv terrassetest');
  await page.locator('#publish-form [name=area]').fill('7500');
@@ -189,6 +209,11 @@ try{
  await fillInvite('firma@example.invalid',inviteCode);await page.getByText('Pilotkontoen er oprettet.',{exact:false}).waitFor();assert.equal(activated,true);
  assert.equal(await page.locator('#invite-activate-form').count(),0);assert.ok(!page.url().includes(inviteCode));
  await login('firma@example.invalid');await page.getByRole('heading',{name:'Hej Fiktiv virksomhed!'}).waitFor();
+ await companyTab('feedback');await page.getByText('Ingen feedback endnu.',{exact:true}).waitFor();assert.equal(await page.getByText(privateFeedback,{exact:true}).count(),0);
+ await page.locator('#feedback-form [name=category]').selectOption('bug');await page.locator('#feedback-form [name=body]').fill('Fiktivt problem med virksomhedsprofil');
+ await page.getByRole('button',{name:'Send feedback'}).click();await page.getByText('Tak! Din feedback er sendt til administrationen.',{exact:true}).waitFor();
+ assert.equal(feedbackRows.length,2);assert.equal(feedbackRows[1].account_type,'company');assert.equal(await page.locator('.feedback-item').count(),1);await overflow();
+ 
  await companyTab('profile');await page.getByRole('heading',{name:'Virksomhedsprofil'}).waitFor();
  const values={company_name:'Fiktiv virksomhed',cvr:'00000000',work_type:'Tømrerarbejde',description:'Fiktiv profil',city:'Testby',postal_code:'7500',hourly_price_dkk_incl_vat:'475',phone:'11111111',contact_email:'test@example.invalid'};
  for(const [k,v] of Object.entries(values))await page.locator('#company-form [name='+k+']').fill(v);

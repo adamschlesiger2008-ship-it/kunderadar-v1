@@ -47,6 +47,8 @@ const denied=[
  ['/rest/v1/rpc/kr_operator_queue_v1','POST'],
  ['/rest/v1/rpc/kr_operator_counts_v1','POST'],
  ['/rest/v1/rpc/kr_operator_activity_v1','POST'],
+ ['/rest/v1/rpc/kr_feedback_mine_v1','POST'],
+ ['/rest/v1/rpc/kr_operator_feedback_v1','POST','{"p_status":"all"}'],
  ['/rest/v1/rpc/kr_my_listing_review_v1','POST'],
  ['/rest/v1/rpc/kr_inquiry_contact_v1','POST','{"p_inquiry_id":"c1720000-0000-4000-8000-000000000001"}']
 ];

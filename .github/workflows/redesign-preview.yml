@@ -43,6 +43,8 @@ jobs:
           node --check redesign/quote-model.mjs
           node --check redesign/message-model.mjs
           node --check redesign/message-ui.mjs
+          node --check redesign/feedback-model.mjs
+          node --check redesign/feedback-ui.mjs
           node --check supabase/functions/kr-pilot-invite/handler.mjs
           node --check redesign/operator-ui.mjs
           node --check redesign/operator-model.mjs

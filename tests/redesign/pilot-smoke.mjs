@@ -8,6 +8,11 @@ const settings=await fetch(PILOT_URL+'/auth/v1/settings',{method:'GET',headers:{
 if(!settings.ok)throw new Error('Public Auth settings endpoint failed: HTTP '+settings.status);
 const data=await settings.json();
 console.log('Live pilot Auth settings endpoint: OK; email provider:',data?.external?.email===true,'signup disabled:',data?.disable_signup===true,'email autoconfirm:',data?.mailer_autoconfirm===true);
+// Auth-level signup is a release gate, not inferred from the hidden UI.
+if(data?.disable_signup!==true){
+ console.warn('RELEASE BLOCKER: Auth-level public signup is still enabled. Database profile gate blocks uninvited accounts; owner must disable Auth signup before external pilot.');
+ if(process.env.KR_REQUIRE_AUTH_SIGNUP_DISABLED==='true')throw new Error('Public Auth signup must be disabled before external pilot.');
+}
 // Negative tests against the isolated project's real REST gateway. Only reads
 // and read-only RPCs; no attempt to insert/update any row.
 const denied=[

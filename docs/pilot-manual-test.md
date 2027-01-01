@@ -10,12 +10,18 @@ Efter ejerens udtrykkelige accept: brug [invitationsvejledningen](pilot-invitati
 til at oprette én privatkundeinvitation og to virksomhedsinvitationer med ejerstyrede
 testadresser, ikke eksterne firmaer. Lever koderne privat til de præcise adresser.
 Hver testbruger vælger sin egen adgangskode. Den gamle manuelle private
-testkontorute er kun til internt oprettede konti uden aktiv invitation.
+testkontorute kræver desuden bekræftet e-mail og eksplicit, serverstyret
+intern godkendelse (`raw_app_meta_data.kr_internal_private_test=true`).
+Brug normalt invitationer i stedet.
 Ingen ekstern mail eller invitation uden ejerens accept. Del ikke adgangskoder
 i chat eller GitHub.
 
-Selvregistrering er bevidst slået fra i pilotens frontend, indtil Auth →
-URL Configuration er sat til den eksakte beskyttede side:
+Selvregistrering er skjult i pilotens frontend. Onlinekontrollen viser dog,
+at selve Supabase Auth stadig tillader konto-oprettelse. Inden eksterne
+deltagere skal ejeren deaktivere nye selvregistreringer i pilotprojektets
+Auth-indstillinger og kontrollere invitationer samt eksisterende login.
+Migration 020 afviser allerede profiloprettelse for ubudne, ikke-godkendte
+konti. Auth → URL Configuration skal pege på den eksakte beskyttede side:
 https://kunderadar-redesign-v1.kunderadar-v1.pages.dev/redesign/pilot.html
 (angiv som Site URL og eksakt Redirect URL, ikke bred wildcard).
 Standardmail leveres kun til Supabase-teamets adresser. Før eksterne kunder

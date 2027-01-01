@@ -79,6 +79,7 @@ jobs:
             -f db/pilot/017_internal_messages.sql \
             -f db/pilot/018_operator_activity.sql \
             -f db/pilot/019_typed_pilot_invitations.sql \
+            -f db/pilot/020_closed_private_profile_gate.sql \
             -f db/pilot/verify_live.sql \
             -f db/pilot/verify_inquiries.sql \
             -f db/pilot/verify_operator_review.sql \

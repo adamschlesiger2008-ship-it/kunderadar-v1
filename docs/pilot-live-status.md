@@ -238,14 +238,15 @@ Administrator vælger Privatkunde eller Virksomhed ved udstedelse.
 Kontotypen er uændrelig, knyttes til den inviterede e-mail og afgøres
 udelukkende i databasen. Begge typer har samlet loft på 20 åbne koder,
 7 dages gyldighed og samme MFA-/operatørkrav. En aktiv invitation afviser
-den gamle manuelle privatprofilrute; separat oprettede interne testkonti
-uden invitation kan fortsat oprette privatprofil.
+den gamle manuelle privatprofilrute. Efter migration 020 kræves bekræftet
+e-mail og serverstyret intern godkendelse af en separat testkonto.
 
 Der er ingen ændring i service-only reserve/finish-kontrakten, så den
 eksisterende Edge-funktion kan aktivere begge kontotyper uden ny deployment.
 V1-virksomheds-RPC'er er kompatible og fortsat begrænset til company.
-Nye operator-RPC'er og onboarding understøtter begge. Ingen offentlig
-registrering, automatisk mail, betaling, CVR-godkendelse eller adminrolle.
+Nye operator-RPC'er og onboarding understøtter begge. Frontend tilbyder ikke
+offentlig registrering. Ingen automatisk mail, betaling, CVR-godkendelse
+eller adminrolle.
 
 De dedikerede syntetiske SQL-tests er bestået mod den faktiske pilotdatabase:
 ny privatkunde via reservation/finish, eksisterende konto via indløsning,
@@ -254,3 +255,22 @@ Hele rollback-fixturen består nu af 10 virksomhedsinvitationer og 4
 privatkundeinvitationer. Ingen fiktive poster eller konti efter testen.
 En rigtig Auth-/Cloudflare-session og manuel leverance til ejerstyret
 testadresse mangler stadig før eksterne deltagere.
+
+### Lukket profiladgang — 1. januar 2027
+
+Den faktiske Auth-indstilling rapporterede `disable_signup=false` (e-mail
+autoconfirm er slået fra). Dashboardet kræver ejerens login; indstillingen
+er derfor ikke ændret. Migration 020 er installeret på KundeRadar Pilot:
+en bekræftet konto uden invitation kan kun oprette privatprofil med den
+eksplicitte serverstyrede Auth-markør `kr_internal_private_test=true`.
+Forged JWT- og brugermetadata giver ikke adgang; en aktiv invitation
+eller uafsluttet reservationsmarkør spærrer også for fallback. Både
+profiloprettelse og opgavepublicering for en ubuden konto er afvist i
+SQL-regressionstesten. Alle fire berørte syntetiske SQL-tests er bestået
+og rullet tilbage. Ingen rigtige konti er oprettet eller ændret.
+
+Auth-kontooprettelsen i selve Supabase er stadig åben og skal deaktiveres
+før ekstern pilot. Den normale smoke-test rapporterer denne releaseblokering;
+`KR_REQUIRE_AUTH_SIGNUP_DISABLED=true` gør den til en hård fejl. Derefter
+kræves faktisk Auth-/Cloudflare-login og test af invitationer med ejerstyrede
+adresser. Betaling og kundepilot-lås er fortsat urørt.

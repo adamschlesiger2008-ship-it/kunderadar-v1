@@ -2,10 +2,10 @@
 begin;
 insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data) values
  ('c2500000-0000-4000-8000-000000000001','typed-operator@example.invalid',now(),'{}'),
- ('c2500000-0000-4000-8000-000000000002','typed-existing@example.invalid',now(),'{}'),
+ ('c2500000-0000-4000-8000-000000000002','typed-existing@example.invalid',now(),'{"kr_internal_private_test":true}'),
  ('c2500000-0000-4000-8000-000000000003','typed-other@example.invalid',now(),'{}'),
  ('c2500000-0000-4000-8000-000000000004','typed-unconfirmed@example.invalid',null,'{}'),
- ('c2500000-0000-4000-8000-000000000005','typed-manual@example.invalid',now(),'{}'),
+ ('c2500000-0000-4000-8000-000000000005','typed-manual@example.invalid',now(),'{"kr_internal_private_test":true}'),
  ('c2500000-0000-4000-8000-000000000006','typed-old-company@example.invalid',now(),'{}');
 insert into kr_private.pilot_operators(user_id) values('c2500000-0000-4000-8000-000000000001');
 set local role anon;
@@ -79,6 +79,14 @@ end$$;
 select set_config('request.jwt.claim.sub','c2500000-0000-4000-8000-000000000003',true);
 do $$begin
  if public.kr_pilot_redeem_invite_v1(repeat('b',64)) then raise exception 'wrong email redemption';end if;
+ -- Model a confirmed but uninvited Auth account, even if a forged JWT
+ -- claims it is an internal account. The DB checks actual trusted metadata.
+ perform set_config('request.jwt.claims','{"app_metadata":{"kr_internal_private_test":true},"user_metadata":{"kr_internal_private_test":true}}',true);
+ if public.kr_legacy_private_profile_allowed_v1() then raise exception 'uninvited signup can create profile';end if;
+ begin insert into public.kr_profiles(user_id,account_type,display_name) values(auth.uid(),'person','Ikke inviteret');raise exception 'uninvited profile creation';exception when insufficient_privilege then null;end;
+ begin perform public.kr_publish_job_v1(gen_random_uuid(),'Fiktiv opgave','Fiktiv beskrivelse af opgaven','7500','Tømrer','Test','11111111',null,true);raise exception 'uninvited job creation';exception when insufficient_privilege then null;end;
+ if exists(select 1 from public.kr_relevant_jobs_v1()) or exists(select 1 from public.kr_message_inbox_v1()) then raise exception 'uninvited account private data';end if;
+ perform set_config('request.jwt.claims','{}',true);
 end$$;
 select set_config('request.jwt.claim.sub','c2500000-0000-4000-8000-000000000004',true);
 do $$begin
@@ -107,5 +115,5 @@ do $$begin
  begin perform public.kr_operator_create_invite_v2(gen_random_uuid(),'typed-mfa@example.invalid','Fiktiv',repeat('9',64),true,'person');raise exception 'MFA issue bypass';exception when insufficient_privilege then null;end;
 end$$;
 reset role;
-select 'PASS: typed private/company invitations, new and existing user, exact email, wrong role, legacy compatibility, one-time code, expiry/revocation, MFA and no public registration' as result;
+select 'PASS: typed private/company invitations, new and existing user, exact email, wrong role, uninvited profile/job denied, trusted internal approval, expiry/revocation and MFA' as result;
 rollback;

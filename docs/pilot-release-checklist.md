@@ -68,9 +68,14 @@ undersøger særskilt det faktiske pilots REST-endpoints med anonym nøgle.
   virksomheder der kontaktes, og afklare pilotens betingelser.
 - [ ] Kontrollér at Cloudflare Access tillader de udvalgte pilotdeltageres
   e-mailadresser, uden at åbne intern administration eller produktion.
-- [ ] Afklar indgang til pilot for privatkunder: offentlig selvregistrering
-  er fortsat deaktiveret; privatkundeinvitationer er klar til den lukkede pilot.
-  Kun egne testadresser bruges indtil ejerens accept.
+- [ ] **Blokerende Auth-indstilling:** Frontend skjuler selvregistrering, men
+  pilotens faktiske Auth-endpoint rapporterer stadig `disable_signup=false`.
+  Deaktiver nye selvregistreringer i KundeRadar Pilot (ikke produktion),
+  bevar eksisterende login og verificér begge invitationstyper. Kør den
+  strenge onlinekontrol `KR_REQUIRE_AUTH_SIGNUP_DISABLED=true node tests/redesign/pilot-smoke.mjs`.
+  Migration 020 afviser ubudne, ikke-godkendte kontis profil og opgaver,
+  men forhindrer ikke selve Auth-kontooprettelsen. Kun egne testadresser
+  bruges indtil ejerens accept.
   Sikker mailbekræftelse og kontogendannelse skal være afprøvet før bred
   lancering. Udvid ikke adgang automatisk.
 - [ ] Manuel CVR/profilkontrol og pilotens support-/tilbagetrækningsproces.

@@ -1,6 +1,8 @@
 -- Synthetic identities: whole verification is disposable, no user password or login.
 begin;
 insert into auth.users(id) values ('c1a00000-0000-4000-8000-000000000001'),('c1a00000-0000-4000-8000-000000000002'),('c1a00000-0000-4000-8000-000000000003');
+-- Explicitly approve only this disposable internal private fixture, not real accounts.
+update auth.users set email='kr-route-internal@example.invalid',email_confirmed_at=now(),raw_app_meta_data='{"kr_internal_private_test":true}'::jsonb where id='c1a00000-0000-4000-8000-000000000003';
 insert into kr_private.pilot_operators(user_id,enabled) values ('c1a00000-0000-4000-8000-000000000001',true),('c1a00000-0000-4000-8000-000000000002',false);
 set local role anon;
 do $$begin

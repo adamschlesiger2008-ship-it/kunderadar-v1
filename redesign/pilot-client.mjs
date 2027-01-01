@@ -150,23 +150,23 @@ export function createPilotClient({fetcher=globalThis.fetch,now=()=>Date.now()}=
   access=token;expires=now()+Math.min(sec,3600)*1000;pendingFactor=null;epoch++;return true;
  }
  async function requireOperatorMfa(){if(await rpc('kr_operator_require_mfa_v1')!==true)throw new PilotError('Totrinsbeskyttelse kunne ikke bekræftes.','AUTH');return true;}
- async function operatorInvites(){return normalizeInvites(await rpc('kr_operator_invites_v1'))}
+ async function operatorInvites(){return normalizeInvites(await rpc('kr_operator_invites_v2'))}
  async function createOperatorInvite(d){
   let clean;try{clean=normalizeInviteDraft(d)}catch(err){throw new PilotError(err.message,'VALIDATION')}
   if(!uuid.test(d.id)||typeof d.hash!=='string'||!/^[0-9a-f]{64}$/.test(d.hash))throw new PilotError('Ugyldig invitation.','VALIDATION');
-  const result=await rpc('kr_operator_create_invite_v1',{p_id:d.id,p_email:clean.email,p_company_name:clean.companyName,p_code_hash:d.hash,p_delivery_confirmed:true});
+  const result=await rpc('kr_operator_create_invite_v2',{p_id:d.id,p_email:clean.email,p_recipient_name:clean.recipientName,p_code_hash:d.hash,p_delivery_confirmed:true,p_account_type:clean.accountType});
   if(result!==d.id)throw new PilotError('Invitationen kunne ikke bekræftes.','API');return result;
  }
  async function revokeOperatorInvite(id){
   if(!uuid.test(id))throw new PilotError('Ugyldig invitation.','VALIDATION');
   return await rpc('kr_operator_revoke_invite_v1',{p_id:id})===true;
  }
- async function redeemCompanyInvite(code){
+ async function redeemPilotInvite(code){
   let hash;try{hash=await hashInviteCode(code)}catch(err){throw new PilotError(err.message,'VALIDATION')}
-  if(await rpc('kr_company_redeem_invite_v1',{p_code_hash:hash})!==true)throw new PilotError('Koden er ugyldig eller udløbet, eller invitationen passer ikke til din bekræftede e-mail.','INVITE');
+  if(await rpc('kr_pilot_redeem_invite_v1',{p_code_hash:hash})!==true)throw new PilotError('Koden er ugyldig eller udløbet, eller invitationen passer ikke til din bekræftede e-mail.','INVITE');
   return true;
  }
- async function activateCompanyInvite(input){
+ async function activatePilotInvite(input){
   if(user||access)throw new PilotError('Log ud, før du aktiverer en ny konto.','VALIDATION');
   let clean;try{clean=validateInviteActivation(input)}catch(err){throw new PilotError(err.message,'VALIDATION')}
   const ticket=epoch;let response,result;
@@ -297,7 +297,7 @@ export function createPilotClient({fetcher=globalThis.fetch,now=()=>Date.now()}=
   billingPlans:async mode=>normalizeBillingPlans(await rpc('kr_billing_plans_v1',{p_mode:billingMode(mode)})),billingRows,billingTestAction,
   billingHistory:async mode=>normalizeBillingHistory(await rpc('kr_billing_history_v1',{p_mode:billingMode(mode)})),
   operatorSecurity,listTotpFactors,enrollTotp,cancelTotpEnrollment,verifyTotp,requireOperatorMfa,sessionExpiresAt:()=>expires,
-  operatorInvites,createOperatorInvite,revokeOperatorInvite,redeemCompanyInvite,activateCompanyInvite,
+  operatorInvites,createOperatorInvite,revokeOperatorInvite,redeemPilotInvite,activatePilotInvite,
   accountRoute:async()=>{const route=await rpc('kr_pilot_account_route_v1');if(!['operator','account'].includes(route))throw new PilotError('Kontotypen kunne ikke bekræftes. Prøv at logge ind igen.','AUTH');return route},
   isOperator:async()=>(await rpc('kr_is_operator_v1'))===true,
   operatorActivity:async()=>normalizeActivity(one(await rpc('kr_operator_activity_v1'))),
@@ -305,6 +305,7 @@ export function createPilotClient({fetcher=globalThis.fetch,now=()=>Date.now()}=
   listingReview:async()=>one(await rpc('kr_my_listing_review_v1')),decideReview,
   targetListing,createInquiry,closeInquiry,deleteClosedInquiry,inquiryContact,inquiryCount,companyLeadStages,companySubscription,setLeadStage,messageInbox,startMessageThread,messagePage,sendMessage,markMessagesRead,customerQuotes:()=>quoteRows('customer'),companyQuotes:()=>quoteRows('company'),saveQuote,withdrawQuote,chooseQuote,
   myInquiries:async()=>array(await rpc('kr_my_inquiries_v1')),companyInquiries:async()=>array(await rpc('kr_company_inquiries_v1')),
+  legacyPrivateProfileAllowed:async()=>(await rpc('kr_legacy_private_profile_allowed_v1'))===true,
   signIn,signUp,signOut,clear,getProfile,createProfile,getCompany,saveCompany,withdrawCompany,publishJob,closeJob,deleteClosedJob,contact,
   myJobs:async()=>array(await rpc('kr_my_jobs_v1')),relevantJobs:async()=>array(await rpc('kr_relevant_jobs_v1')),
   tenders:async()=>array(await rpc('kr_relevant_tenders_v1')),dashboard:async()=>one(await rpc('kr_company_dashboard_v1')),session:()=>user?{...user}:null};

@@ -42,10 +42,10 @@ try{
   if(path.endsWith('/kr_operator_require_mfa_v1')){if(!allowed||!aal2||!verifiedFactor)return reply({},403);mfaRequired=true;return reply(true)}
   if(path.endsWith('/kr_is_operator_v1'))return reply(allowed);
   if(!allowed)return reply({},403);
-  if(path.endsWith('/kr_operator_invites_v1')){inviteReads++;return reply(inviteRows)}
-  if(path.endsWith('/kr_operator_create_invite_v1')){
-   assert.equal(body.p_delivery_confirmed,true);assert.match(body.p_code_hash,/^[0-9a-f]{64}$/);assert.equal(Object.keys(body).sort().join(','),'p_code_hash,p_company_name,p_delivery_confirmed,p_email,p_id');
-   inviteWrites.push(body);const row={id:body.p_id,email:body.p_email,company_name:body.p_company_name,invite_status:'pending',created_at:'2026-12-29T00:00:00Z',expires_at:'2099-12-01T00:00:00Z',redeemed_at:null};
+  if(path.endsWith('/kr_operator_invites_v2')){inviteReads++;return reply(inviteRows)}
+  if(path.endsWith('/kr_operator_create_invite_v2')){
+   assert.equal(body.p_delivery_confirmed,true);assert.match(body.p_code_hash,/^[0-9a-f]{64}$/);assert.equal(Object.keys(body).sort().join(','),'p_account_type,p_code_hash,p_delivery_confirmed,p_email,p_id,p_recipient_name');
+   inviteWrites.push(body);const row={id:body.p_id,email:body.p_email,recipient_name:body.p_recipient_name,account_type:body.p_account_type,invite_status:'pending',created_at:'2026-12-29T00:00:00Z',expires_at:'2099-12-01T00:00:00Z',redeemed_at:null};
    if(!inviteRows.some(r=>r.id===row.id))inviteRows.push(row);return reply(row.id);
   }
   if(path.endsWith('/kr_operator_revoke_invite_v1')){const row=inviteRows.find(r=>r.id===body.p_id);if(!row||row.invite_status==='accepted')return reply(false);row.invite_status='revoked';return reply(true)}
@@ -128,19 +128,31 @@ try{
  assert.deepEqual(await page.evaluate(()=>({local:localStorage.length,session:sessionStorage.length})),{local:0,session:0});
 
  await page.getByRole('button',{name:'Administrér invitationer'}).click();await page.locator('#operator-invite-create').waitFor();
- await page.locator('#operator-invite-create [name=company_name]').fill('Fiktivt inviteret firma');
+ await page.locator('#operator-invite-create [name=account_type]').selectOption('company');
+ await page.locator('#operator-invite-create [name=recipient_name]').fill('Fiktivt inviteret firma');
  await page.locator('#operator-invite-create [name=email]').fill('pilot-firma@example.invalid');
  await page.locator('#operator-invite-create [name=confirmed]').check();
  await page.getByRole('button',{name:'Opret engangsinvitation'}).click();await page.getByText('Invitationen er oprettet. Ingen e-mail er sendt.',{exact:true}).waitFor();
  const invitationCode=await page.locator('#issued-invite-code').inputValue();
  assert.match(invitationCode,/^KR-[0-9A-F]{48}$/);assert.equal(inviteWrites[0].p_code_hash,createHash('sha256').update(invitationCode).digest('hex'));
  assert.ok(!JSON.stringify(inviteWrites).includes(invitationCode),'no raw code sent to create endpoint');
- assert.equal(inviteRows.length,1);await page.getByText('1 afventer · 0 aktiveret',{exact:true}).waitFor();assert.equal(page.url(),base+'operator.html');
+ assert.equal(inviteRows.length,1);assert.equal(inviteWrites[0].p_account_type,'company');await page.getByText('1 afventer · 0 aktiveret',{exact:true}).waitFor();assert.equal(page.url(),base+'operator.html');
  assert.deepEqual(await page.evaluate(()=>({local:localStorage.length,session:sessionStorage.length})),{local:0,session:0});
  await page.getByRole('button',{name:'Skjul koden'}).click();assert.equal(await page.locator('#issued-invite-code').count(),0);
  await page.getByRole('button',{name:'Tilbagekald',exact:true}).click();await page.getByRole('button',{name:'Fortryd',exact:true}).click();assert.equal(inviteRows[0].invite_status,'pending');
  await page.getByRole('button',{name:'Tilbagekald',exact:true}).click();await page.getByRole('button',{name:'Bekræft tilbagekaldelse'}).click();await page.getByText('Invitationen er tilbagekaldt.',{exact:true}).waitFor();
  assert.equal(inviteRows[0].invite_status,'revoked');await page.getByText('0 afventer · 0 aktiveret',{exact:true}).waitFor();await overflow();
+ await page.locator('#operator-invite-create [name=account_type]').selectOption('person');
+ await page.locator('#operator-invite-create [name=recipient_name]').fill('Fiktiv privatkunde');
+ await page.locator('#operator-invite-create [name=email]').fill('pilot-kunde@example.invalid');
+ await page.locator('#operator-invite-create [name=confirmed]').check();
+ await page.getByRole('button',{name:'Opret engangsinvitation'}).click();await page.getByText('Invitationen er oprettet. Ingen e-mail er sendt.',{exact:true}).waitFor();
+ assert.equal(inviteWrites[1].p_account_type,'person');assert.equal(inviteWrites[1].p_recipient_name,'Fiktiv privatkunde');
+ const privateCode=await page.locator('#issued-invite-code').inputValue();assert.notEqual(privateCode,invitationCode);assert.equal(inviteWrites[1].p_code_hash,createHash('sha256').update(privateCode).digest('hex'));
+ assert.ok(!JSON.stringify(inviteWrites).includes(privateCode));
+ await page.getByText('Kontotype: Privatkunde.',{exact:false}).waitFor();
+ await page.getByRole('button',{name:'Skjul koden'}).click();
+ await page.getByText('Privatkunde · pilot-kunde@example.invalid',{exact:true}).waitFor();
  await page.screenshot({path:'kr-screens/390-pilot-invites.png',fullPage:true});
  await page.getByRole('button',{name:'Skjul invitationer'}).click();
  assert.equal(await page.locator('.pilot-metrics .metric').first().locator('strong').innerText(),'1');

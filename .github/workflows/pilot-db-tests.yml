@@ -78,6 +78,7 @@ jobs:
             -f db/pilot/016_company_quotes.sql \
             -f db/pilot/017_internal_messages.sql \
             -f db/pilot/018_operator_activity.sql \
+            -f db/pilot/019_typed_pilot_invitations.sql \
             -f db/pilot/verify_live.sql \
             -f db/pilot/verify_inquiries.sql \
             -f db/pilot/verify_operator_review.sql \
@@ -88,6 +89,7 @@ jobs:
             -f tests/pilot-db/operator_mfa_verified.sql \
             -f db/pilot/verify_company_workspace.sql \
             -f db/pilot/verify_company_invitations.sql \
+            -f db/pilot/verify_typed_invitations.sql \
             -f db/pilot/verify_company_quotes.sql \
             -f db/pilot/verify_internal_messages.sql \
             -f db/pilot/verify_full_pilot_journey.sql

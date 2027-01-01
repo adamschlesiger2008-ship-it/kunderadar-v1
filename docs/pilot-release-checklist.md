@@ -1,5 +1,5 @@
 # KundeRadar — klar til intern kvalitetskontrol
-**Opdateret 31. december 2026. Kun beskyttet pilot.** Ingen rigtige kunder,
+**Opdateret 1. januar 2027. Kun beskyttet pilot.** Ingen rigtige kunder,
 virksomhedsinvitationer, betalinger eller produktionsændringer i denne runde.
 
 ## Det automatiske sikkerhedsnet
@@ -10,7 +10,7 @@ findes virkelige virksomhedsposter/opgaver/invitationer eller hvis betaling er
 tilkoblet. Den bruger transaktion/rollback, syntetiske identiteter uden brugbar
 Auth-login, og ingen eksterne tjenestekald. Den omfatter:
 
-- 10 invitationer og virksomhedsoprettelser gennem rolleafgrænsede API'er.
+- 10 virksomheds- og 4 privatkundeinvitationer gennem rolleafgrænsede API'er.
 - 9 godkendelser, 1 ændringsønske og 1 simuleret udløb; præcis 8 aktive
   katalogprofiler. Fire fag: tømrer, VVS, mekaniker og entreprenør.
 - 4 privatkunders opgaver og direkte forespørgsler; korrekt branche, samtykke
@@ -43,8 +43,8 @@ undersøger særskilt det faktiske pilots REST-endpoints med anonym nøgle.
   kan åbne administrationen. Supabase har fortsat en kendt advarsel om
   [beskyttelse mod lækkede adgangskoder](https://supabase.com/docs/guides/auth/password-security#password-strength-and-leaked-password-protection).
 - [ ] Efter ejers udtrykkelige accept: opret kun egne, disponible testkonti,
-  én fiktiv privatkunde og to fiktive virksomheder; test én invitation fra
-  administration til faktisk pilotlogin med en ejerstyret testadresse.
+  én fiktiv privatkunde og to fiktive virksomheder; test begge invitationstyper fra
+  administration til faktisk pilotlogin med ejerstyrede testadresser.
   Ingen udsendelse til eksterne virksomheder endnu. Følg
   [invitationsvejledningen](pilot-invitations.md).
 - [ ] Godkend virksomhedernes fiktive profiler i operatorportalen.
@@ -69,7 +69,8 @@ undersøger særskilt det faktiske pilots REST-endpoints med anonym nøgle.
 - [ ] Kontrollér at Cloudflare Access tillader de udvalgte pilotdeltageres
   e-mailadresser, uden at åbne intern administration eller produktion.
 - [ ] Afklar indgang til pilot for privatkunder: offentlig selvregistrering
-  er fortsat deaktiveret; bekræftede ejerstyrede testkonti bruges internt.
+  er fortsat deaktiveret; privatkundeinvitationer er klar til den lukkede pilot.
+  Kun egne testadresser bruges indtil ejerens accept.
   Sikker mailbekræftelse og kontogendannelse skal være afprøvet før bred
   lancering. Udvid ikke adgang automatisk.
 - [ ] Manuel CVR/profilkontrol og pilotens support-/tilbagetrækningsproces.

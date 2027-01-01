@@ -86,7 +86,15 @@ do $$begin
  if public.kr_company_redeem_invite_v1(repeat('5',64)) then raise exception 'unconfirmed email redeemed';end if;
 end$$;
 select set_config('request.jwt.claim.sub','c1f00000-0000-4000-8000-000000000005',true);
-insert into public.kr_profiles(user_id,account_type,display_name) values(auth.uid(),'person','Fiktiv privat');
+do $$begin
+ if public.kr_legacy_private_profile_allowed_v1() then raise exception 'existing company invite can create private profile';end if;
+ begin insert into public.kr_profiles(user_id,account_type,display_name) values(auth.uid(),'person','Fiktiv privat');raise exception 'pending company invite bypass';exception when insufficient_privilege then null;end;
+end$$;
+-- Simulate an existing profile created before enforcement or by an operator:
+-- the invitation must never switch it to the company role.
+reset role;
+insert into public.kr_profiles(user_id,account_type,display_name) values('c1f00000-0000-4000-8000-000000000005','person','Fiktiv privat');
+set local role authenticated;
 do $$begin
  if public.kr_company_redeem_invite_v1(repeat('6',64)) then raise exception 'existing private profile changed role';end if;
 end$$;

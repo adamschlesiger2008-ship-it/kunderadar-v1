@@ -7,9 +7,9 @@ const base=process.env.KR_PREVIEW_BASE||'http://127.0.0.1:8765/redesign/';
 const origin='https://vnsjcvjmrjzgyxnwauxk.supabase.co';
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||chromium.executablePath(),headless:true,args:['--no-sandbox']});
 const customer='10000000-0000-4000-8000-000000000001', firm='10000000-0000-4000-8000-000000000002', listingId='20000000-0000-4000-8000-000000000001';
-const recovery='10000000-0000-4000-8000-000000000003',inviteCode='KR-'+'A'.repeat(48),recoveryCode='KR-'+'B'.repeat(48);
+const recovery='10000000-0000-4000-8000-000000000003',inviteCode='KR-'+'A'.repeat(48),recoveryCode='KR-'+'B'.repeat(48),personCode='KR-'+'C'.repeat(48);
 const tokens={[recovery]:'test-only-existing-token-1234567',[customer]:'test-only-customer-token-1234567',[firm]:'test-only-company-token-1234567'};
-const users=new Map(),jobs=new Map(),inquiries=new Map(),stages=new Map(),quotes=new Map(),threads=new Map();let competitorQuote=null,messageRetryOnce=true,activated=false,listing=null,approved=false,contactReads=0,inquiryReads=0,inquiryRetryOnce=true;const calls=[];
+const users=new Map(),jobs=new Map(),inquiries=new Map(),stages=new Map(),quotes=new Map(),threads=new Map();let competitorQuote=null,messageRetryOnce=true,activated=false,personActivated=false,listing=null,approved=false,contactReads=0,inquiryReads=0,inquiryRetryOnce=true;const calls=[];
 await mkdir('kr-screens',{recursive:true});
 try{
  const context=await browser.newContext({viewport:{width:390,height:900},deviceScaleFactor:1});
@@ -26,12 +26,13 @@ try{
   if(path==='/functions/v1/kr-pilot-invite'){
    assert.equal(uid,undefined);assert.equal(auth,undefined);assert.equal(m,'POST');assert.equal(Object.keys(body).sort().join(','),'code,email,password');
    if(body.email==='existing@example.invalid'&&body.code===recoveryCode)return reply({status:'existing'});
+   if(body.email==='kunde@example.invalid'&&body.code===personCode&&!personActivated){personActivated=true;users.set(customer,{user_id:customer,account_type:'person',display_name:'Fiktiv kunde'});return reply({status:'created'})}
    if(body.email!=='firma@example.invalid'||body.code!==inviteCode||activated)return reply({status:'invalid'},400);
    activated=true;users.set(firm,{user_id:firm,account_type:'company',display_name:'Fiktiv virksomhed'});return reply({status:'created'});
   }
   if(path==='/auth/v1/token'){
    const id=body.email.startsWith('kunde')?customer:body.email.startsWith('existing')?recovery:firm;
-   if(id===firm&&!activated)return reply({},400);
+   if(id===firm&&!activated||id===customer&&!personActivated)return reply({},400);
    return reply({access_token:tokens[id],expires_in:3600});
   }
   if(path.endsWith('/kr_directory_v1')){
@@ -69,7 +70,8 @@ try{
   if(path.endsWith('/kr_pilot_account_route_v1'))return reply('account');
   if(path.endsWith('/kr_is_operator_v1'))return reply(false);
   if(path.endsWith('/kr_my_listing_review_v1'))return reply(uid===firm&&listing?[{review_status:approved?'active':'pending',reason_code:approved?'verified':null,reviewed_at:null}]:[]);
-  if(path.endsWith('/kr_company_redeem_invite_v1')){assert.equal(uid,recovery);if(body.p_code_hash!==createHash('sha256').update(recoveryCode).digest('hex'))return reply(false);users.set(recovery,{user_id:recovery,account_type:'company',display_name:'Fiktiv eksisterende'});return reply(true)}
+  if(path.endsWith('/kr_legacy_private_profile_allowed_v1'))return reply(false);
+  if(path.endsWith('/kr_pilot_redeem_invite_v1')){assert.equal(uid,recovery);if(body.p_code_hash!==createHash('sha256').update(recoveryCode).digest('hex'))return reply(false);users.set(recovery,{user_id:recovery,account_type:'company',display_name:'Fiktiv eksisterende'});return reply(true)}
   if(path.endsWith('/kr_company_subscription_v1')){
    assert.ok(uid===firm||uid===recovery);assert.deepEqual(body,{});
    return reply([{billing_status:uid===firm&&approved?'trial':'not_paying',plan_code:null,plan_name:null,monthly_amount_ore:null,paid_until:null,processor_connected:false,customer_mode:false,launch_price_ore:29900}]);
@@ -154,19 +156,23 @@ try{
   await page.locator('#auth-form [name=password]').fill('fictional-test-password');
   await page.locator('#auth-form button[type=submit]').click();
  }
- async function profile(account,name){
-  await page.getByRole('heading',{name:'Hvilken konto vil du oprette?'}).waitFor();
-  await page.locator('#profile-form [name=display_name]').fill(name);
-  assert.equal(account,'person');await page.getByRole('button',{name:'Opret privatprofil'}).click();
-  await page.getByRole('heading',{name:'Hej '+name+'!'}).waitFor();
- }
  const companyTab=async tab=>{
   await page.locator('.company-nav [data-company-tab='+tab+']').click();
   await page.locator('.company-nav [data-company-tab='+tab+'][aria-current=page]').waitFor();
   await page.waitForFunction(()=>!document.querySelector('.company-nav button:disabled'));
  };
  const overflow=async()=>assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'horizontal overflow');
- await page.goto(base+'pilot.html');await login('kunde@example.invalid');await profile('person','Fiktiv kunde');
+ const fillInvite=async(email,code)=>{
+  await page.locator('#invite-activate-form [name=email]').fill(email);await page.locator('#invite-activate-form [name=code]').fill(code);
+  await page.locator('#invite-activate-form [name=password]').fill('fictional-test-password');await page.locator('#invite-activate-form [name=passwordConfirm]').fill('fictional-test-password');
+  await page.getByRole('button',{name:'Aktivér invitation'}).click();
+ };
+ await page.goto(base+'pilot.html');await page.getByRole('button',{name:'Brug invitation'}).click();
+ await fillInvite('kunde@example.invalid',inviteCode);await page.getByText('Kontrollér invitationskoden',{exact:false}).waitFor();assert.equal(personActivated,false);
+ await fillInvite('kunde@example.invalid',personCode);await page.getByText('Pilotkontoen er oprettet.',{exact:false}).waitFor();assert.equal(personActivated,true);
+ await login('kunde@example.invalid');await page.getByRole('heading',{name:'Hej Fiktiv kunde!'}).waitFor();
+ assert.equal(users.get(customer).account_type,'person');assert.equal(await page.locator('#profile-form').count(),0);
+
  await page.locator('#publish-form [name=title]').fill('Fiktiv terrassetest');
  await page.locator('#publish-form [name=area]').fill('7500');
  await page.locator('#publish-form [name=description]').fill('En fiktiv test af kundeopgave.');
@@ -178,13 +184,9 @@ try{
  assert.equal(jobs.size,1);assert.equal(contactReads,0);
  await page.getByRole('button',{name:'Log ud'}).click();
  await page.getByRole('button',{name:'Brug invitation'}).click();
- const fillInvite=async(email,code)=>{
-  await page.locator('#invite-activate-form [name=email]').fill(email);await page.locator('#invite-activate-form [name=code]').fill(code);
-  await page.locator('#invite-activate-form [name=password]').fill('fictional-test-password');await page.locator('#invite-activate-form [name=passwordConfirm]').fill('fictional-test-password');
-  await page.getByRole('button',{name:'Aktivér invitation'}).click();
- };
+
  await fillInvite('firma@example.invalid','KR-'+'F'.repeat(48));await page.getByText('Kontrollér invitationskoden',{exact:false}).waitFor();assert.equal(activated,false);
- await fillInvite('firma@example.invalid',inviteCode);await page.getByText('Virksomhedskontoen er oprettet.',{exact:false}).waitFor();assert.equal(activated,true);
+ await fillInvite('firma@example.invalid',inviteCode);await page.getByText('Pilotkontoen er oprettet.',{exact:false}).waitFor();assert.equal(activated,true);
  assert.equal(await page.locator('#invite-activate-form').count(),0);assert.ok(!page.url().includes(inviteCode));
  await login('firma@example.invalid');await page.getByRole('heading',{name:'Hej Fiktiv virksomhed!'}).waitFor();
  await companyTab('profile');await page.getByRole('heading',{name:'Virksomhedsprofil'}).waitFor();
@@ -380,14 +382,14 @@ try{
  // not change its password or self-assign the company role.
  await page.getByRole('button',{name:'Brug invitation'}).click();await fillInvite('existing@example.invalid',recoveryCode);
  await page.getByText('Der findes allerede en konto til invitationen.',{exact:false}).waitFor();
- await login('existing@example.invalid');await page.getByRole('heading',{name:'Hvilken konto vil du oprette?'}).waitFor();
- assert.equal(await page.locator('#profile-form [value=company]').count(),0);
+ await login('existing@example.invalid');await page.getByRole('heading',{name:'Aktivér din pilotkonto'}).waitFor();
+ assert.equal(await page.locator('#profile-form').count(),0);
  await page.locator('#invite-redeem-form [name=code]').fill(inviteCode);
  await page.getByRole('button',{name:'Indløs invitation'}).click();await page.getByText('Koden er ugyldig eller udløbet',{exact:false}).waitFor();
  await page.locator('#invite-redeem-form [name=code]').fill(recoveryCode);
  await page.getByRole('button',{name:'Indløs invitation'}).click();await page.getByRole('heading',{name:'Hej Fiktiv eksisterende!'}).waitFor();
  assert.equal(users.get(recovery).account_type,'company');assert.equal(await page.locator('#invite-redeem-form').count(),0);
  assert.deepEqual(errors,[]);
- console.log('Pilot browser flows: verified login, separate profiles, atomic job, pending/approved firm, relevant jobs, direct profile deep link, inquiry idempotency, exact recipient count, contact on demand, price proposal, interest, revision, withdrawal, private chat, unread badges, message retry, close/delete, logout and no token storage. Mock API only.');
+ console.log('Pilot browser flows: private and company invitation activation, verified login, separate profiles, atomic job, pending/approved firm, relevant jobs, direct profile deep link, inquiry idempotency, exact recipient count, contact on demand, price proposal, interest, revision, withdrawal, private chat, unread badges, message retry, close/delete, logout and no token storage. Mock API only.');
  await context.close();
 }finally{await browser.close()}

@@ -86,6 +86,15 @@ reset role;
 -- Four private customer paths, each with a published job and an exact
 -- direct inquiry. Mechanic alias is tested on the company side below.
 set local role authenticated;
+select set_config('request.jwt.claim.sub','c2300000-0000-4000-8000-000000000090',true);
+do $$declare n integer;begin
+ for n in 21..24 loop
+  perform public.kr_operator_create_invite_v2(('c2340000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,
+   'kr-full-journey-person-'||n||'@example.invalid','Fiktiv Pilotkunde '||(n-20),lpad(to_hex(2300+n),64,'0'),true,'person');
+ end loop;
+ if (select count(*) from public.kr_operator_invites_v2() where account_type='person' and invite_status='pending')<>4 then raise exception 'private customer invitation count';end if;
+end$$;
+
 do $$declare n integer;uid uuid;jid uuid;iid uuid;target uuid;
  branches text[]:=array['Tømrer','VVS','Mekaniker','Entreprenør'];recipients integer[]:=array[2,4,6,8];begin
  for n in 1..4 loop
@@ -94,7 +103,7 @@ do $$declare n integer;uid uuid;jid uuid;iid uuid;target uuid;
   iid:=('c2330000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid;
   target:=current_setting('kr.full_listing_'||recipients[n])::uuid;
   perform set_config('request.jwt.claim.sub',uid::text,true);
-  insert into public.kr_profiles(user_id,account_type,display_name) values(auth.uid(),'person','Fiktiv Pilotkunde '||n);
+  if not public.kr_pilot_redeem_invite_v1(lpad(to_hex(2320+n),64,'0')) then raise exception 'private customer invitation %',n;end if;
   if public.kr_pilot_account_route_v1()<>'account' or public.kr_is_operator_v1() then raise exception 'customer routing';end if;
   perform public.kr_publish_job_v1(jid,'Fiktiv opgave '||n,'Syntetisk opgavebeskrivelse til fuld test','7500',branches[n],'Fiktiv test','11111111',null,true);
   perform public.kr_create_inquiry_v1(iid,target,'Fiktiv direkte opgave '||n,'Syntetisk direkte testbeskrivelse','7500','11111111',null,true);
@@ -105,7 +114,7 @@ end$$;
 
 select set_config('request.jwt.claim.sub','c2300000-0000-4000-8000-000000000090',true);
 do $$begin
- if not exists(select 1 from public.kr_operator_activity_v1() where private_customers=4 and visible_companies=8 and open_invites=0 and activated_invites=10 and open_jobs=4 and jobs_without_quotes=4 and open_inquiries=4 and inquiries_without_quotes=4 and visible_quotes=0 and visible_threads=0) then raise exception 'activity coverage before quotes';end if;
+ if not exists(select 1 from public.kr_operator_activity_v1() where private_customers=4 and visible_companies=8 and open_invites=0 and activated_invites=14 and open_jobs=4 and jobs_without_quotes=4 and open_inquiries=4 and inquiries_without_quotes=4 and visible_quotes=0 and visible_threads=0) then raise exception 'activity coverage before quotes';end if;
 end$$;
 
 -- Every active firm receives exactly one matching job, only four receive
@@ -192,7 +201,7 @@ end$$;
 -- Active, canceled, overdue, renewed, all 4 plan prices; no live payment.
 select set_config('request.jwt.claim.sub','c2300000-0000-4000-8000-000000000090',true);
 do $$declare n integer;r record;plans text[]:=array['intro','intro','basis','pro','business','pro'];begin
- if not exists(select 1 from public.kr_operator_activity_v1() where private_customers=4 and visible_companies=8 and open_invites=0 and activated_invites=10 and open_jobs=4 and jobs_without_quotes=0 and open_inquiries=4 and inquiries_without_quotes=0 and visible_quotes=12 and visible_threads=12) then raise exception 'activity after proposals and conversations';end if;
+ if not exists(select 1 from public.kr_operator_activity_v1() where private_customers=4 and visible_companies=8 and open_invites=0 and activated_invites=14 and open_jobs=4 and jobs_without_quotes=0 and open_inquiries=4 and inquiries_without_quotes=0 and visible_quotes=12 and visible_threads=12) then raise exception 'activity after proposals and conversations';end if;
  if not exists(select 1 from public.kr_billing_summary_v1('live') where paying_count=0 and trial_count=8 and not_paying_count=2 and mrr_ore=0 and received_month_ore=0) then raise exception 'initial billing totals';end if;
  for n in 1..6 loop
   select * into r from public.kr_billing_rows_v1('test','all',null,'',0) where listing_id=current_setting('kr.full_listing_'||n)::uuid;
@@ -283,5 +292,5 @@ do $$begin
  begin perform * from public.kr_operator_activity_v1();raise exception 'disabled administrator sees activity';exception when insufficient_privilege then null;end;
 end$$;
 reset role;
-select 'PASS: activity summary, 10 firm invitations, 10 reviews, 8 directory listings, 4 customer journeys, matching/contact, 12 proposals and chats, unread, 4 plans, simulated accounting, live-only gate, revocation, rate limit, deletion' as result;
+select 'PASS: activity summary, 10 firm and 4 private invitations, 10 reviews, 8 directory listings, 4 customer journeys, matching/contact, 12 proposals and chats, unread, 4 plans, simulated accounting, live-only gate, revocation, rate limit, deletion' as result;
 rollback;

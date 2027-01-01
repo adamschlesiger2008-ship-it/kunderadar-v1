@@ -6,14 +6,13 @@
 Åbn Supabase **KundeRadar Pilot**, ikke det oprindelige KundeRadar-projekt:
 https://supabase.com/dashboard/project/vnsjcvjmrjzgyxnwauxk/auth/users
 
-Brug Authentication → Users → Add user → Create user (ikke Send invitation),
-hvis dette tilbydes i dashboardet. Efter ejerens udtrykkelige accept: opret en disponibel privatkundetestkonto
-med en ejerstyret testadresse og en selvvalgt prøveadgangskode. Bekræft
-e-mail manuelt kun for denne egen testkonto (auto-confirm), hvis UI'et
-tillader det. Virksomhedskonti kræver nu en invitation; følg
-[invitationsvejledningen](pilot-invitations.md) for én ejerstyret testadresse,
-inden rigtige virksomheder kontaktes. Ingen ekstern mail eller invitation
-uden ejerens accept. Del ikke adgangskoder i chat eller GitHub.
+Efter ejerens udtrykkelige accept: brug [invitationsvejledningen](pilot-invitations.md)
+til at oprette én privatkundeinvitation og to virksomhedsinvitationer med ejerstyrede
+testadresser, ikke eksterne firmaer. Lever koderne privat til de præcise adresser.
+Hver testbruger vælger sin egen adgangskode. Den gamle manuelle private
+testkontorute er kun til internt oprettede konti uden aktiv invitation.
+Ingen ekstern mail eller invitation uden ejerens accept. Del ikke adgangskoder
+i chat eller GitHub.
 
 Selvregistrering er bevidst slået fra i pilotens frontend, indtil Auth →
 URL Configuration er sat til den eksakte beskyttede side:
@@ -27,7 +26,7 @@ skal egen SMTP og mailbekræftelse testes. Ændr ikke produktionsprojektets Auth
 https://kunderadar-redesign-v1.kunderadar-v1.pages.dev/redesign/pilot.html
 
 Cloudflare-koden er en særskilt beskyttelse. Log derefter ind på pilotkontoen.
-1. Vælg Privatkunde og navn `Fiktiv kunde`.
+1. Aktivér den ejerstyrede privatkundeinvitation og log ind. Kontrollér, at den automatisk åbner privatkundeportalen med navnet `Fiktiv kunde`, uden mulighed for at vælge virksomhed eller administration.
 2. Opret en tømreropgave, by `Testby` eller `7500`, fiktiv titel og beskrivelse,
    telefon `11111111` og eventuelt `test@example.invalid`.
 3. Sæt samtykke. Opgaven vises under Mine opgaver. Log ud.

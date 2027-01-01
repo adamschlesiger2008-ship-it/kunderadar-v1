@@ -229,3 +229,28 @@ og invitationer i samme dokument. Der er fortsat ingen kundemenu for admin.
 Migrationen er installeret på det isolerede pilotprojekt; den samlede
 10-virksomheds-fixture med de nye optællinger er kørt og rullet tilbage.
 Ingen ekstern invitation, betalingsaktivitet eller produktion ændret.
+
+
+### Privatkundeinvitationer — 1. januar 2027
+
+Migration 019 udvider den lukkede invitationsproces til begge kontotyper.
+Administrator vælger Privatkunde eller Virksomhed ved udstedelse.
+Kontotypen er uændrelig, knyttes til den inviterede e-mail og afgøres
+udelukkende i databasen. Begge typer har samlet loft på 20 åbne koder,
+7 dages gyldighed og samme MFA-/operatørkrav. En aktiv invitation afviser
+den gamle manuelle privatprofilrute; separat oprettede interne testkonti
+uden invitation kan fortsat oprette privatprofil.
+
+Der er ingen ændring i service-only reserve/finish-kontrakten, så den
+eksisterende Edge-funktion kan aktivere begge kontotyper uden ny deployment.
+V1-virksomheds-RPC'er er kompatible og fortsat begrænset til company.
+Nye operator-RPC'er og onboarding understøtter begge. Ingen offentlig
+registrering, automatisk mail, betaling, CVR-godkendelse eller adminrolle.
+
+De dedikerede syntetiske SQL-tests er bestået mod den faktiske pilotdatabase:
+ny privatkunde via reservation/finish, eksisterende konto via indløsning,
+forkert e-mail/type, dublet, udløb, tilbagekaldelse, MFA og gammel v1-flow.
+Hele rollback-fixturen består nu af 10 virksomhedsinvitationer og 4
+privatkundeinvitationer. Ingen fiktive poster eller konti efter testen.
+En rigtig Auth-/Cloudflare-session og manuel leverance til ejerstyret
+testadresse mangler stadig før eksterne deltagere.

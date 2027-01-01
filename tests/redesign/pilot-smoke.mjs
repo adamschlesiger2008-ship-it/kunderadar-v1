@@ -37,6 +37,8 @@ const denied=[
  ['/rest/v1/rpc/kr_is_operator_v1','POST'],
  ['/rest/v1/rpc/kr_operator_security_v1','POST'],
  ['/rest/v1/rpc/kr_operator_invites_v1','POST'],
+ ['/rest/v1/rpc/kr_operator_invites_v2','POST'],
+ ['/rest/v1/rpc/kr_legacy_private_profile_allowed_v1','POST'],
  ['/rest/v1/rpc/kr_operator_queue_v1','POST'],
  ['/rest/v1/rpc/kr_operator_counts_v1','POST'],
  ['/rest/v1/rpc/kr_operator_activity_v1','POST'],

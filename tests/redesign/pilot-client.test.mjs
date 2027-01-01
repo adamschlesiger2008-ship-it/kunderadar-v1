@@ -119,19 +119,21 @@ test('invitation client only sends code to fixed activation endpoint, hash to au
   if(path.endsWith('/kr-pilot-invite'))return response({status:'created'});
   if(path.endsWith('/token'))return response({access_token:token,expires_in:3600});
   if(path.endsWith('/user'))return response({id,email:'admin@example.invalid',email_confirmed_at:'2026-12-29T00:00:00Z'});
-  if(path.endsWith('/kr_operator_create_invite_v1'))return response(inviteId);
-  if(path.endsWith('/kr_operator_invites_v1'))return response([]);
+  if(path.endsWith('/kr_operator_create_invite_v2'))return response(inviteId);
+  if(path.endsWith('/kr_operator_invites_v2'))return response([]);
   if(path.endsWith('/kr_operator_revoke_invite_v1'))return response(true);
-  if(path.endsWith('/kr_company_redeem_invite_v1'))return response(true);
+  if(path.endsWith('/kr_pilot_redeem_invite_v1'))return response(true);
+  if(path.endsWith('/kr_legacy_private_profile_allowed_v1'))return response(false);
   throw Error(path);
  }});
- assert.equal(await cli.activateCompanyInvite({email:'firma@example.invalid',code,password:'synthetic-passphrase'}),'created');
+ assert.equal(await cli.activatePilotInvite({email:'firma@example.invalid',code,password:'synthetic-passphrase'}),'created');
  assert.equal(cli.session(),null);assert.equal(calls[0].auth,undefined);assert.deepEqual(calls[0].body,{email:'firma@example.invalid',code,password:'synthetic-passphrase'});
  await cli.signIn('admin@example.invalid','synthetic-password');
  await assert.rejects(cli.createProfile('company','Fiktiv'),/invitation/);
- assert.equal(await cli.createOperatorInvite({id:inviteId,hash,code,email:'firma@example.invalid',companyName:'Fiktiv',deliveryConfirmed:true}),inviteId);
- assert.deepEqual(await cli.operatorInvites(),[]);assert.equal(await cli.revokeOperatorInvite(inviteId),true);assert.equal(await cli.redeemCompanyInvite(code),true);
- assert.equal(calls.filter(c=>c.path.endsWith('/kr_operator_create_invite_v1'))[0].body.p_code_hash,hash);
+ assert.equal(await cli.createOperatorInvite({id:inviteId,hash,code,email:'firma@example.invalid',recipientName:'Fiktiv',accountType:'person',deliveryConfirmed:true}),inviteId);
+ assert.deepEqual(await cli.operatorInvites(),[]);assert.equal(await cli.revokeOperatorInvite(inviteId),true);assert.equal(await cli.redeemPilotInvite(code),true);
+ assert.deepEqual(calls.filter(c=>c.path.endsWith('/kr_operator_create_invite_v2'))[0].body,{p_id:inviteId,p_email:'firma@example.invalid',p_recipient_name:'Fiktiv',p_code_hash:hash,p_delivery_confirmed:true,p_account_type:'person'});
+ assert.equal(await cli.legacyPrivateProfileAllowed(),false);
  assert.ok(!JSON.stringify(calls.filter(c=>c.path.includes('/rest/v1'))).includes(code));
 });
 
